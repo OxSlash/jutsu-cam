@@ -18,11 +18,16 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     cfg = load_config(args.config)
     app = JutsuCamApp(cfg, enable_vcam=not args.no_vcam)
-    if args.calibrate:
-        app.calibrate()
-        return 0
     try:
+        if args.calibrate:
+            app.calibrate()
+            if app.plate is None:
+                print("Kalibrasi tidak menghasilkan clean plate.")
+                return 1
+            return 0
         app.run()
+        if app.plate is None:
+            return 1
     except KeyboardInterrupt:
         app.close()
     return 0

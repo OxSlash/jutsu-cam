@@ -4,7 +4,13 @@ from pathlib import Path
 
 import numpy as np
 
-PERSON_FRACTION_MAX = 0.05
+
+def person_fraction(mask: np.ndarray) -> float:
+    m = np.asarray(mask)
+    if m.ndim == 3:
+        m = m.reshape(m.shape[0], m.shape[1])
+    person = m > 0
+    return float(person.sum()) / float(person.size)
 
 
 def capture_cleanplate(frames: list[np.ndarray]) -> np.ndarray:
@@ -40,11 +46,28 @@ def scene_shifted(
     return float(diff[background].mean()) > threshold
 
 
-def is_clean_plate_valid(frame: np.ndarray, segmenter, now_ms: int) -> bool:
-    mask = segmenter.segment(frame, now_ms)
-    m = np.asarray(mask)
-    if m.ndim == 3:
-        m = m.reshape(m.shape[0], m.shape[1])
-    person = m > 0
-    fraction = float(person.sum()) / float(person.size)
-    return fraction < PERSON_FRACTION_MAX
+class PlateRecorder:
+    def __init__(self, required_frames: int, fraction_max: float) -> None:
+        self.required_frames = max(int(required_frames), 1)
+        self.fraction_max = float(fraction_max)
+        self._frames: list[np.ndarray] = []
+
+    @property
+    def status(self) -> str:
+        if len(self._frames) >= self.required_frames:
+            return "SELESAI"
+        if self._frames:
+            return "MEREKAM"
+        return "MENUNGGU"
+
+    def update(self, frame_bgr: np.ndarray, fraction: float) -> str:
+        if float(fraction) >= self.fraction_max:
+            self._frames.clear()
+            return self.status
+        self._frames.append(frame_bgr)
+        return self.status
+
+    def plate(self) -> np.ndarray | None:
+        if len(self._frames) < self.required_frames:
+            return None
+        return capture_cleanplate(self._frames)

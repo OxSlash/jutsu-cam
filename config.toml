@@ -28,6 +28,7 @@ global = "ctrl+shift+j"
 calibration_frames = 45
 path = "cleanplate.npy"
 motion_cancel_threshold = 12.0
+person_fraction_max = 0.05
 
 [dev]
 show_landmarks = false

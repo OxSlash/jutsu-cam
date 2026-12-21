@@ -1,8 +1,14 @@
 import numpy as np
 import pytest
 
-from jutsucam.cleanplate import scene_shifted, save_cleanplate, load_cleanplate
-from jutsucam.cleanplate import capture_cleanplate, is_clean_plate_valid
+from jutsucam.cleanplate import (
+    PlateRecorder,
+    capture_cleanplate,
+    load_cleanplate,
+    person_fraction,
+    save_cleanplate,
+    scene_shifted,
+)
 
 
 def test_scene_shifted_detects_brightness_change():
@@ -26,22 +32,6 @@ def test_cleanplate_roundtrip(tmp_path):
     loaded = load_cleanplate(p)
     assert np.array_equal(loaded, plate)
     assert load_cleanplate(str(tmp_path / "missing.npy")) is None
-
-
-class _FakeSegmenter:
-    def __init__(self, mask):
-        self._mask = mask
-    def segment(self, frame, ts):
-        return self._mask
-
-
-def test_cleanplate_rejected_when_person_in_frame():
-    from jutsucam.cleanplate import is_clean_plate_valid
-    frame = np.full((10, 10, 3), 100, np.uint8)
-    occupied = np.full((10, 10), 255, np.uint8)
-    empty = np.zeros((10, 10), np.uint8)
-    assert is_clean_plate_valid(frame, _FakeSegmenter(occupied), 0) is False
-    assert is_clean_plate_valid(frame, _FakeSegmenter(empty), 0) is True
 
 
 def test_capture_cleanplate_median_picks_majority_value():
@@ -105,30 +95,60 @@ def test_load_cleanplate_returns_uint8_array(tmp_path):
     assert loaded.shape == (3, 7, 3)
 
 
-def test_is_clean_plate_valid_boundary_around_fraction_limit():
-    frame = np.full((10, 10, 3), 100, np.uint8)
-    mostly_empty = np.zeros((10, 10), np.uint8)
-    mostly_empty[0, :4] = 255
-    slightly_occupied = np.zeros((10, 10), np.uint8)
-    slightly_occupied[0, :6] = 255
-    assert is_clean_plate_valid(frame, _FakeSegmenter(mostly_empty), 5) is True
-    assert is_clean_plate_valid(frame, _FakeSegmenter(slightly_occupied), 5) is False
+def test_person_fraction_counts_person_pixels():
+    mask = np.zeros((10, 10), np.uint8)
+    mask[0:5, :] = 255
+    assert person_fraction(mask) == 0.5
 
 
-def test_is_clean_plate_valid_passes_now_ms_to_segmenter():
-    seen = {}
-
-    class _RecordingSegmenter:
-        def segment(self, frame, ts):
-            seen["ts"] = ts
-            return np.zeros((4, 4), np.uint8)
-
-    frame = np.full((4, 4, 3), 100, np.uint8)
-    assert is_clean_plate_valid(frame, _RecordingSegmenter(), 12345) is True
-    assert seen["ts"] == 12345
+def test_person_fraction_accepts_channel_mask():
+    mask = np.zeros((10, 10, 1), np.uint8)
+    mask[0:3, :] = 255
+    assert abs(person_fraction(mask) - 0.3) < 1e-9
 
 
-def test_is_clean_plate_valid_handles_channel_mask():
-    frame = np.full((5, 5, 3), 100, np.uint8)
-    mask = np.zeros((5, 5, 1), np.uint8)
-    assert is_clean_plate_valid(frame, _FakeSegmenter(mask), 0) is True
+def test_person_fraction_empty_mask_is_zero():
+    assert person_fraction(np.zeros((4, 4), np.uint8)) == 0.0
+
+
+def test_recorder_starts_waiting_without_plate():
+    rec = PlateRecorder(3, 0.05)
+    assert rec.status == "MENUNGGU"
+    assert rec.plate() is None
+
+
+def test_recorder_collects_clean_frames_until_done():
+    rec = PlateRecorder(3, 0.05)
+    frame = np.full((4, 4, 3), 50, np.uint8)
+    assert rec.update(frame, 0.01) == "MEREKAM"
+    assert rec.update(frame, 0.02) == "MEREKAM"
+    assert rec.update(frame, 0.04) == "SELESAI"
+    plate = rec.plate()
+    assert plate is not None
+    assert plate.shape == (4, 4, 3)
+
+
+def test_recorder_resets_when_person_appears():
+    rec = PlateRecorder(2, 0.05)
+    frame = np.full((4, 4, 3), 50, np.uint8)
+    rec.update(frame, 0.01)
+    assert rec.update(frame, 0.30) == "MENUNGGU"
+    assert rec.plate() is None
+    assert rec.update(frame, 0.01) == "MEREKAM"
+
+
+def test_recorder_never_records_above_threshold():
+    rec = PlateRecorder(1, 0.05)
+    dirty = np.full((4, 4, 3), 99, np.uint8)
+    assert rec.update(dirty, 0.50) == "MENUNGGU"
+    assert rec.plate() is None
+
+
+def test_recorder_plate_is_median_of_recorded_frames():
+    rec = PlateRecorder(3, 0.5)
+    base = np.full((2, 2, 3), 100, np.uint8)
+    outlier = np.full((2, 2, 3), 250, np.uint8)
+    rec.update(base, 0.1)
+    rec.update(base, 0.1)
+    rec.update(outlier, 0.1)
+    assert int(rec.plate()[0, 0, 0]) == 100

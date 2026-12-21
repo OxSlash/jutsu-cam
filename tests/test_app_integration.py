@@ -65,6 +65,67 @@ def test_close_is_safe_without_resources():
     app.close()
 
 
+def test_calibration_rejection_message_includes_fraction():
+    app = JutsuCamApp(Config(), enable_vcam=False)
+    msg = app._rejection_message(0.173)
+    assert "17.3%" in msg
+    assert "5.0%" in msg
+
+
+def test_calibration_rejection_message_mentions_threshold_knob():
+    app = JutsuCamApp(Config(), enable_vcam=False)
+    msg = app._rejection_message(0.173)
+    assert "person_fraction_max" in msg
+
+
+def test_recorder_uses_config_thresholds():
+    app = JutsuCamApp(Config(), enable_vcam=False)
+    assert app._recorder.required_frames == Config().calibration_frames
+    assert app._recorder.fraction_max == Config().person_fraction_max
+
+
+class _MonotonicSegmenter:
+    def __init__(self):
+        self.last = -1
+        self.calls = 0
+
+    def segment(self, frame, ts):
+        self.calls += 1
+        if ts <= self.last:
+            raise ValueError("Input timestamp must be monotonically increasing.")
+        self.last = ts
+        return np.full(frame.shape[:2], 255, np.uint8)
+
+
+def test_segment_timestamps_stay_monotonic_after_calibration():
+    seg = _MonotonicSegmenter()
+    app = JutsuCamApp(
+        Config(),
+        enable_vcam=False,
+        plate=np.full((60, 80, 3), 40, np.uint8),
+        segmenter=seg,
+    )
+    frame = np.full((60, 80, 3), 180, np.uint8)
+    app._segment_timestamp(999999)
+    app._mask_for(frame, 0)
+    app._mask_for(frame, 33)
+    assert seg.calls == 2
+
+
+def test_segment_timestamps_stay_monotonic_for_duplicate_now_ms():
+    seg = _MonotonicSegmenter()
+    app = JutsuCamApp(
+        Config(),
+        enable_vcam=False,
+        plate=np.full((60, 80, 3), 40, np.uint8),
+        segmenter=seg,
+    )
+    frame = np.full((60, 80, 3), 180, np.uint8)
+    app._mask_for(frame, 0)
+    app._mask_for(frame, 0)
+    assert seg.calls == 2
+
+
 def test_missing_models_directory_raises_clear_error(tmp_path):
     cfg = Config()
     app = JutsuCamApp(

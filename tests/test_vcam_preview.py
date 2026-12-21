@@ -85,3 +85,37 @@ def test_hotkey_parse_rejects_garbage():
     assert parse_hotkey("ctrl+shift+") is None
     assert parse_hotkey("hyper+j") is None
     assert parse_hotkey("ctrl+shift") is None
+
+
+def test_render_calibration_view_draws_without_mutating():
+    from jutsucam.preview import render_calibration_view
+
+    frame = np.full((240, 320, 3), 30, np.uint8)
+    out = render_calibration_view(frame, 0.173, "MEREKAM")
+    assert out.shape == frame.shape
+    assert not np.array_equal(out, frame)
+    assert frame.mean() == 30
+
+
+def test_show_calibration_uses_calibration_window(monkeypatch):
+    import cv2
+
+    from jutsucam import preview
+
+    seen = {}
+    monkeypatch.setattr(cv2, "imshow", lambda name, img: seen.setdefault("name", name))
+    monkeypatch.setattr(cv2, "waitKey", lambda ms: 88)
+    assert preview.show_calibration(np.zeros((4, 4, 3), np.uint8)) == 88
+    assert seen["name"] == preview.CALIBRATION_WINDOW_NAME
+
+
+def test_close_calibration_swallows_missing_window(monkeypatch):
+    import cv2
+
+    from jutsucam import preview
+
+    def _boom(name):
+        raise cv2.error("no window")
+
+    monkeypatch.setattr(cv2, "destroyWindow", _boom)
+    preview.close_calibration()

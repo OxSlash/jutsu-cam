@@ -59,6 +59,7 @@ global = "ctrl+alt+k"
 calibration_frames = 60
 path = "plate_lain.npy"
 motion_cancel_threshold = 20.5
+person_fraction_max = 0.08
 
 [dev]
 show_landmarks = true
@@ -84,6 +85,7 @@ show_landmarks = true
     assert cfg.calibration_frames == 60
     assert cfg.cleanplate_path == "plate_lain.npy"
     assert cfg.motion_cancel_threshold == 20.5
+    assert cfg.person_fraction_max == 0.08
     assert cfg.show_landmarks is True
 
 

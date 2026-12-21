@@ -7,9 +7,9 @@ import cv2
 import numpy as np
 
 from jutsucam.cleanplate import (
-    capture_cleanplate,
-    is_clean_plate_valid,
+    PlateRecorder,
     load_cleanplate,
+    person_fraction,
     save_cleanplate,
     scene_shifted,
 )
@@ -19,7 +19,14 @@ from jutsucam.effects.charge import render_charge_flick
 from jutsucam.effects.feathers import FeatherSystem
 from jutsucam.gestures import SealDetector
 from jutsucam.hotkey import GlobalHotkey
-from jutsucam.preview import close_window, render_preview, show
+from jutsucam.preview import (
+    close_calibration,
+    close_window,
+    render_calibration_view,
+    render_preview,
+    show,
+    show_calibration,
+)
 from jutsucam.segmentation import MaskSmoother, PersonSegmenter
 from jutsucam.state import JutsuState, StateMachine
 from jutsucam.vcam import VirtualCam
@@ -29,8 +36,7 @@ MODELS_DIR = REPO_ROOT / "models"
 HAND_MODEL = "hand_landmarker.task"
 SEGMENTER_MODEL = "selfie_segmenter_landscape.tflite"
 SCENE_CHECK_EVERY = 5
-CALIBRATION_RETRIES = 3
-CALIBRATION_COUNTDOWN_S = 3
+CALIBRATION_TIMEOUT_S = 60.0
 
 
 class JutsuCamApp:
@@ -53,6 +59,10 @@ class JutsuCamApp:
         self._last_now_ms: int | None = None
         self._spawned = False
         self._hidden_frames = 0
+        self._recorder = PlateRecorder(
+            cfg.calibration_frames, cfg.person_fraction_max
+        )
+        self._last_segment_ts = -1
         self._vcam: VirtualCam | None = None
         self._detector: SealDetector | None = None
         self._hotkey: GlobalHotkey | None = None
@@ -104,14 +114,7 @@ class JutsuCamApp:
         return self._render_feathers(out, dt_ms)
 
     def _mask_for(self, frame_bgr: np.ndarray, now_ms: int) -> np.ndarray:
-        if self.segmenter is None:
-            model_path = Path(self.model_dir) / SEGMENTER_MODEL
-            if not model_path.is_file():
-                raise RuntimeError(
-                    f"Model segmenter tidak ditemukan di {model_path}. "
-                    "Jalankan: python scripts/download_models.py"
-                )
-            self.segmenter = PersonSegmenter(str(model_path))
+        segmenter = self._ensure_segmenter()
         scale = float(self.cfg.camera_process_scale)
         height, width = frame_bgr.shape[0], frame_bgr.shape[1]
         if 0.0 < scale < 1.0:
@@ -122,13 +125,20 @@ class JutsuCamApp:
             )
         else:
             proc = frame_bgr
-        raw = self.segmenter.segment(proc, now_ms)
+        raw = segmenter.segment(proc, self._segment_timestamp(now_ms))
         smoothed = self._smoother.update(raw)
         if proc is not frame_bgr:
             smoothed = cv2.resize(
                 smoothed, (width, height), interpolation=cv2.INTER_NEAREST
             )
         return smoothed
+
+    def _segment_timestamp(self, now_ms: int) -> int:
+        candidate = max(int(now_ms), 0)
+        if candidate <= self._last_segment_ts:
+            candidate = self._last_segment_ts + 1
+        self._last_segment_ts = candidate
+        return candidate
 
     def _ensure_feathers(self, frame_bgr: np.ndarray) -> None:
         if self._feathers is not None:
@@ -169,43 +179,69 @@ class JutsuCamApp:
                 self._capture = None
 
     def _calibrate_loop(self) -> None:
-        for attempt in range(CALIBRATION_RETRIES):
-            print(
-                f"Mohon melangkah keluar frame selama ±2 detik... "
-                f"(percobaan {attempt + 1}/{CALIBRATION_RETRIES})"
-            )
-            for remaining in range(CALIBRATION_COUNTDOWN_S, 0, -1):
-                print(f"  mulai dalam {remaining}...")
-                time.sleep(1.0)
-            frames = self._grab_frames(self.cfg.calibration_frames)
-            if not frames:
-                print("Kamera tidak mengembalikan frame; kalibrasi dibatalkan.")
-                return
-            plate = capture_cleanplate(frames)
-            segmenter = PersonSegmenter(str(Path(self.model_dir) / SEGMENTER_MODEL))
-            try:
-                valid = is_clean_plate_valid(plate, segmenter, 0)
-            finally:
-                segmenter.close()
-            if not valid:
-                print("Masih ada orang di frame. Ulangi dan pastikan frame kosong.")
-                continue
-            save_cleanplate(plate, self.cfg.cleanplate_path)
-            self.plate = plate
-            self._compositor = Compositor(plate)
-            print(f"Clean plate tersimpan di {self.cfg.cleanplate_path}")
-            return
-        print("Kalibrasi gagal: frame tidak pernah kosong. Efek dinonaktifkan.")
+        segmenter = self._ensure_segmenter()
+        self._recorder = PlateRecorder(
+            self.cfg.calibration_frames, self.cfg.person_fraction_max
+        )
+        print(
+            "Kalibrasi: keluar dari frame kamera. "
+            "Lihat jendela preview untuk status."
+        )
+        deadline = time.monotonic() + CALIBRATION_TIMEOUT_S
+        last_fraction = 0.0
+        try:
+            while time.monotonic() < deadline:
+                ok, frame = self._capture.read()
+                if not ok:
+                    continue
+                last_fraction = person_fraction(
+                    segmenter.segment(
+                        frame,
+                        self._segment_timestamp(
+                            int(time.monotonic() * 1000) & 0x7FFFFFFF
+                        ),
+                    )
+                )
+                status = self._recorder.update(frame, last_fraction)
+                key = show_calibration(
+                    render_calibration_view(frame, last_fraction, status)
+                )
+                if key == 27:
+                    print("Kalibrasi dibatalkan.")
+                    return
+                if status == "SELESAI":
+                    plate = self._recorder.plate()
+                    if plate is not None:
+                        save_cleanplate(plate, self.cfg.cleanplate_path)
+                        self.plate = plate
+                        self._compositor = Compositor(plate)
+                        print(
+                            f"Clean plate tersimpan di {self.cfg.cleanplate_path}"
+                        )
+                    return
+            print(self._rejection_message(last_fraction))
+        finally:
+            close_calibration()
 
-    def _grab_frames(self, count: int) -> list[np.ndarray]:
-        frames: list[np.ndarray] = []
-        deadline = time.monotonic() + 10.0
-        while len(frames) < count and time.monotonic() < deadline:
-            ok, frame = self._capture.read()
-            if not ok:
-                continue
-            frames.append(frame)
-        return frames
+    def _rejection_message(self, fraction: float) -> str:
+        return (
+            f"Kalibrasi gagal: frame tidak pernah bersih "
+            f"(terakhir {fraction * 100:.1f}% orang, ambang "
+            f"{self.cfg.person_fraction_max * 100:.1f}%). "
+            "Keluar lebih jauh dari frame kamera, atau naikkan "
+            "cleanplate.person_fraction_max di config.toml."
+        )
+
+    def _ensure_segmenter(self):
+        if self.segmenter is None:
+            model_path = Path(self.model_dir) / SEGMENTER_MODEL
+            if not model_path.is_file():
+                raise RuntimeError(
+                    f"Model segmenter tidak ditemukan di {model_path}. "
+                    "Jalankan: python scripts/download_models.py"
+                )
+            self.segmenter = PersonSegmenter(str(model_path))
+        return self.segmenter
 
     def run(self) -> None:
         capture = cv2.VideoCapture(self.cfg.camera_index)
@@ -226,9 +262,11 @@ class JutsuCamApp:
             if self.plate is not None:
                 self._compositor = Compositor(self.plate)
             if self.plate is None:
-                raise RuntimeError(
-                    "Clean plate belum tersedia. Jalankan dengan --calibrate."
+                print(
+                    "Clean plate belum tersedia. Jalankan dengan --calibrate, "
+                    "atau ulangi dan keluar lebih jauh dari frame kamera."
                 )
+                return
 
             if self.enable_vcam:
                 self._vcam = VirtualCam(

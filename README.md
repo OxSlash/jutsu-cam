@@ -28,9 +28,15 @@ Model ~8 MB, tidak masuk git. Script download idempoten: kalau sudah ada, skip.
 python -m jutsucam
 ```
 
-Pertama kali jalan, keluar frame sebentar untuk merekam clean plate (disimpan
-ke `cleanplate.npy`, dipakai ulang run berikutnya). Pilih "OBS Virtual Camera"
-di Zoom/Discord/Meet.
+Pertama kali jalan, jendela kalibrasi terbuka. Keluar dari frame kamera dan
+lihat angka `orang: X%` di layar. Begitu angkanya di bawah ambang, status
+berubah jadi `MEREKAM` (tahan posisi sebentar), lalu `SELESAI`. Hasilnya
+disimpan ke `cleanplate.npy` dan dipakai ulang run berikutnya. Pilih "OBS
+Virtual Camera" di Zoom/Discord/Meet.
+
+Kalau kalibrasi terus gagal, pesannya menyebut persentase terakhir. Dua pilihan:
+keluar lebih jauh dari frame, atau naikkan `cleanplate.person_fraction_max` di
+`config.toml` (default 0.05 = 5%).
 
 | Opsi | Fungsi |
 |---|---|
@@ -53,8 +59,8 @@ kill switch instan. Kalau kamera bergeser saat HIDDEN, efek auto-cancel.
 ## Tuning
 
 Semua threshold di `config.toml`: durasi tahan, jumlah bulu, resolusi, hotkey,
-ambang auto-cancel. Default `process_scale = 0.5` karena 720p penuh butuh
-~173 ms per frame di CPU; 640x360 cuma ~51 ms.
+ambang auto-cancel, ambang kebersihan kalibrasi. Default `process_scale = 0.5`
+karena 720p penuh butuh ~173 ms per frame di CPU; 640x360 cuma ~51 ms.
 
 ## Batasan
 
