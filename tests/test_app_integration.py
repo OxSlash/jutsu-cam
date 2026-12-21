@@ -126,6 +126,39 @@ def test_segment_timestamps_stay_monotonic_for_duplicate_now_ms():
     assert seg.calls == 2
 
 
+def test_crows_spawn_on_vanish():
+    plate = np.full((120, 160, 3), 50, np.uint8)
+    app = JutsuCamApp(
+        Config(), enable_vcam=False, plate=plate, segmenter=_FakeSegmenter()
+    )
+    frame = np.full((120, 160, 3), 200, np.uint8)
+    for t in range(0, 1800, 33):
+        app.process_frame(frame, t, seal=True)
+    assert app._crows is not None
+    assert app._crows.particle_count > 0
+
+
+def test_leftover_particles_finish_fading_in_normal():
+    plate = np.full((120, 160, 3), 50, np.uint8)
+    app = JutsuCamApp(
+        Config(), enable_vcam=False, plate=plate, segmenter=_FakeSegmenter()
+    )
+    frame = np.full((120, 160, 3), 200, np.uint8)
+    for t in range(0, 1800, 33):
+        app.process_frame(frame, t, seal=True)
+    assert app._crows is not None
+    assert app._crows.particle_count > 0
+    app.state_machine.force_normal(1800)
+    before = [(c.x, c.y) for c in app._crows.particles]
+    app.process_frame(frame, 1833, seal=False)
+    after = [(c.x, c.y) for c in app._crows.particles]
+    assert after != before
+    for t in range(1900, 4000, 33):
+        app.process_frame(frame, t, seal=False)
+    assert app._crows.particle_count == 0
+    assert app._feathers.particle_count == 0
+
+
 def test_missing_models_directory_raises_clear_error(tmp_path):
     cfg = Config()
     app = JutsuCamApp(

@@ -46,8 +46,16 @@ keluar lebih jauh dari frame, atau naikkan `cleanplate.person_fraction_max` di
 
 ## State dan kontrol
 
-Seal = kedua tangan ditangkupkan di depan dada, tahan 0.6 detik. Satu tahan =
-satu transisi, harus dilepas dulu sebelum trigger lagi.
+Seal = kedua tangan ditangkupkan di depan dada dengan telunjuk dan tengah lurus
+ke atas, jari manis dan kelingking terlipat. Tahan 0.6 detik. Satu tahan = satu
+transisi, harus dilepas dulu sebelum trigger lagi.
+
+Saat menghilang, siluetmu pecah jadi bulu hitam plus sekelompok gagak yang
+terbang keluar.
+
+Kalau seal terasa susah kebaca, nyalakan `show_landmarks = true` di bagian
+`[dev]` `config.toml`. Preview akan menampilkan titik-titik sendi tangan dan
+status `seal: YA/TIDAK` supaya kelihatan jari mana yang belum terbaca.
 
 ```
 NORMAL → CHARGING → VANISHING → HIDDEN → APPEARING → NORMAL
@@ -58,9 +66,13 @@ kill switch instan. Kalau kamera bergeser saat HIDDEN, efek auto-cancel.
 
 ## Tuning
 
-Semua threshold di `config.toml`: durasi tahan, jumlah bulu, resolusi, hotkey,
-ambang auto-cancel, ambang kebersihan kalibrasi. Default `process_scale = 0.5`
-karena 720p penuh butuh ~173 ms per frame di CPU; 640x360 cuma ~51 ms.
+Semua threshold di `config.toml`: durasi tahan, jumlah bulu dan gagak, ukuran,
+resolusi, hotkey, ambang auto-cancel, ambang kebersihan kalibrasi. Default
+`process_scale = 0.5` karena 720p penuh butuh ~173 ms per frame di CPU; 640x360
+cuma ~51 ms.
+
+Batas sudut jari buat seal ada di `jutsucam/gestures.py`
+(`STRAIGHT_MIN_DEG`, `FOLDED_MAX_DEG`) kalau perlu dilonggarkan.
 
 ## Batasan
 

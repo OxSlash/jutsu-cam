@@ -1,8 +1,20 @@
-from jutsucam.gestures import is_seal_pose
+from jutsucam.gestures import finger_angle_deg, is_seal_pose
 
 
-def _hand(x, y):
-    return [(x, y, 0.0)] * 21
+def _hand(x, y, index=True, middle=True, ring=False, pinky=False):
+    pts = [(x, y, 0.0)] * 21
+    specs = (
+        (5, index, -0.03),
+        (9, middle, -0.01),
+        (13, ring, 0.01),
+        (17, pinky, 0.03),
+    )
+    for base, up, dx in specs:
+        pts[base] = (x + dx, y - 0.06, 0.0)
+        pts[base + 1] = (x + dx, y - 0.09, 0.0)
+        pts[base + 2] = (x + dx, y - (0.12 if up else 0.05), 0.0)
+        pts[base + 3] = (x + dx, y - (0.15 if up else 0.03), 0.0)
+    return pts
 
 
 def test_seal_detected_when_two_hands_close_center():
@@ -67,3 +79,45 @@ def test_seal_detection_ignores_confidence_min():
     hands = [_hand(0.45, 0.55), _hand(0.55, 0.55)]
     assert is_seal_pose(hands, 0.99) is True
     assert is_seal_pose(hands, 0.0) is True
+
+
+def test_seal_rejected_when_index_folded():
+    hands = [_hand(0.45, 0.55, index=False), _hand(0.55, 0.55)]
+    assert is_seal_pose(hands, 0.6) is False
+
+
+def test_seal_rejected_when_middle_folded():
+    hands = [_hand(0.45, 0.55, middle=False), _hand(0.55, 0.55)]
+    assert is_seal_pose(hands, 0.6) is False
+
+
+def test_seal_rejected_when_ring_extended():
+    hands = [_hand(0.45, 0.55, ring=True), _hand(0.55, 0.55)]
+    assert is_seal_pose(hands, 0.6) is False
+
+
+def test_seal_rejected_when_pinky_extended():
+    hands = [_hand(0.45, 0.55, pinky=True), _hand(0.55, 0.55)]
+    assert is_seal_pose(hands, 0.6) is False
+
+
+def test_seal_requires_both_hands_shaped():
+    hands = [_hand(0.45, 0.55), _hand(0.55, 0.55, index=False)]
+    assert is_seal_pose(hands, 0.6) is False
+
+
+def test_seal_rejected_when_extended_fingers_point_down():
+    hand = _hand(0.45, 0.55)
+    hand[8] = (hand[8][0], 0.75, 0.0)
+    hand[12] = (hand[12][0], 0.75, 0.0)
+    assert is_seal_pose([hand, _hand(0.55, 0.55)], 0.6) is False
+
+
+def test_finger_angle_straight_is_180():
+    hand = _hand(0.5, 0.5)
+    assert abs(finger_angle_deg(hand, 5, 6, 8) - 180.0) < 1e-6
+
+
+def test_finger_angle_folded_is_small():
+    hand = _hand(0.5, 0.5, ring=False)
+    assert finger_angle_deg(hand, 13, 14, 16) < 90.0

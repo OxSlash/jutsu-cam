@@ -9,6 +9,29 @@ BAR_WIDTH = 120
 BAR_HEIGHT = 10
 MARGIN = 12
 FONT = cv2.FONT_HERSHEY_SIMPLEX
+HAND_BONES = (
+    (0, 1),
+    (1, 2),
+    (2, 3),
+    (3, 4),
+    (0, 5),
+    (5, 6),
+    (6, 7),
+    (7, 8),
+    (5, 9),
+    (9, 10),
+    (10, 11),
+    (11, 12),
+    (9, 13),
+    (13, 14),
+    (14, 15),
+    (15, 16),
+    (13, 17),
+    (17, 18),
+    (18, 19),
+    (19, 20),
+    (0, 17),
+)
 
 
 def render_preview(
@@ -110,6 +133,36 @@ def render_calibration_view(
         FONT,
         0.45,
         (220, 220, 220),
+        1,
+        cv2.LINE_AA,
+    )
+    return out
+
+
+def render_landmark_debug(
+    frame_bgr: np.ndarray,
+    hands: list[list[tuple[float, float, float]]],
+    seal: bool,
+) -> np.ndarray:
+    out = frame_bgr.copy()
+    height, width = out.shape[0], out.shape[1]
+    for hand in hands:
+        points = [
+            (int(round(p[0] * width)), int(round(p[1] * height))) for p in hand
+        ]
+        for a, b in HAND_BONES:
+            if a < len(points) and b < len(points):
+                cv2.line(out, points[a], points[b], (0, 255, 0), 1, cv2.LINE_AA)
+        for x, y in points:
+            cv2.circle(out, (x, y), 2, (0, 255, 255), -1, cv2.LINE_AA)
+    label = f"tangan: {len(hands)}  seal: {'YA' if seal else 'TIDAK'}"
+    cv2.putText(
+        out,
+        label,
+        (MARGIN, height - MARGIN),
+        FONT,
+        0.45,
+        (0, 255, 0) if seal else (0, 200, 255),
         1,
         cv2.LINE_AA,
     )

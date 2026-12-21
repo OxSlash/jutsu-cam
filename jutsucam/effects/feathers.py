@@ -116,13 +116,13 @@ class FeatherSystem:
                 continue
             center_x = int(math.floor(particle.x))
             center_y = int(math.floor(particle.y))
-            radius_x = max(int(round(size * 0.5)), 1)
-            radius_y = max(int(round(size * 0.7)), 1)
+            radius_x = max(int(round(size * 0.28)), 1)
+            radius_y = max(int(round(size * 0.75)), 1)
             angle = math.degrees(0.35 * math.sin(particle.sway_phase))
-            x0 = center_x - radius_x
-            x1 = center_x + radius_x + 1
-            y0 = center_y - radius_y
-            y1 = center_y + radius_y + 1
+            x0 = center_x - radius_y - 1
+            x1 = center_x + radius_y + 2
+            y0 = center_y - radius_y - 1
+            y1 = center_y + radius_y + 2
             if x1 <= 0 or y1 <= 0 or x0 >= width or y0 >= height:
                 continue
             patch = buffer[max(y0, 0) : min(y1, height), max(x0, 0) : min(x1, width)]
@@ -131,16 +131,24 @@ class FeatherSystem:
             full_h = y1 - y0
             full_w = x1 - x0
             overlay = np.zeros((full_h, full_w, 4), np.float32)
-            axes = (radius_x, radius_y)
+            center = (full_w // 2, full_h // 2)
             cv2.ellipse(
                 overlay,
-                (full_w // 2, full_h // 2),
-                axes,
+                center,
+                (radius_x, radius_y),
                 angle,
                 0.0,
                 360.0,
                 (0.0, 0.0, 0.0, 1.0),
                 thickness=-1,
+                lineType=cv2.LINE_AA,
+            )
+            cv2.line(
+                overlay,
+                (center[0], center[1] - radius_y),
+                (center[0], center[1] + radius_y),
+                (0.0, 0.0, 0.0, 0.55),
+                max(int(round(radius_x * 0.35)), 1),
                 lineType=cv2.LINE_AA,
             )
             patch_h, patch_w = patch.shape[0], patch.shape[1]

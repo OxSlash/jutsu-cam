@@ -45,6 +45,10 @@ appear_ms = 450
 count = 180
 size = [8, 20]
 
+[effect.crow]
+count = 12
+size = [30, 60]
+
 [camera]
 index = 2
 width = 1920
@@ -74,6 +78,9 @@ show_landmarks = true
     assert cfg.feather_count == 180
     assert cfg.feather_size_min == 8
     assert cfg.feather_size_max == 20
+    assert cfg.crow_count == 12
+    assert cfg.crow_size_min == 30
+    assert cfg.crow_size_max == 60
     assert cfg.vanish_ms == 1000
     assert cfg.appear_ms == 450
     assert cfg.camera_index == 2

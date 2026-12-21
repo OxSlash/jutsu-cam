@@ -16,6 +16,7 @@ from jutsucam.cleanplate import (
 from jutsucam.compositor import Compositor
 from jutsucam.config import Config
 from jutsucam.effects.charge import render_charge_flick
+from jutsucam.effects.crows import CrowSystem
 from jutsucam.effects.feathers import FeatherSystem
 from jutsucam.gestures import SealDetector
 from jutsucam.hotkey import GlobalHotkey
@@ -23,6 +24,7 @@ from jutsucam.preview import (
     close_calibration,
     close_window,
     render_calibration_view,
+    render_landmark_debug,
     render_preview,
     show,
     show_calibration,
@@ -56,6 +58,7 @@ class JutsuCamApp:
         self._smoother = MaskSmoother()
         self._compositor = Compositor(plate) if plate is not None else None
         self._feathers: FeatherSystem | None = None
+        self._crows: CrowSystem | None = None
         self._last_now_ms: int | None = None
         self._spawned = False
         self._hidden_frames = 0
@@ -83,6 +86,9 @@ class JutsuCamApp:
         if state is JutsuState.NORMAL:
             self._spawned = False
             self._hidden_frames = 0
+            if self._has_leftovers():
+                out = self._render_feathers(frame_bgr, dt_ms)
+                return self._render_crows(out, dt_ms)
             return frame_bgr
 
         if state is JutsuState.CHARGING:
@@ -94,13 +100,17 @@ class JutsuCamApp:
             if not self._spawned:
                 self._ensure_feathers(frame_bgr)
                 self._feathers.spawn_from_mask(mask)
+                self._ensure_crows(frame_bgr)
+                self._crows.spawn_from_mask(mask)
                 self._spawned = True
             out = self._compositor.compose(frame_bgr, mask, self.state_machine.progress)
-            return self._render_feathers(out, dt_ms)
+            out = self._render_feathers(out, dt_ms)
+            return self._render_crows(out, dt_ms)
 
         if state is JutsuState.HIDDEN:
             out = self._compositor.hidden_frame(frame_bgr, self.plate, mask)
             out = self._render_feathers(out, dt_ms)
+            out = self._render_crows(out, dt_ms)
             self._hidden_frames += 1
             if self._hidden_frames % SCENE_CHECK_EVERY == 0 and scene_shifted(
                 self.plate, frame_bgr, mask, self.cfg.motion_cancel_threshold
@@ -151,6 +161,31 @@ class JutsuCamApp:
             width=width,
             height=height,
         )
+
+    def _ensure_crows(self, frame_bgr: np.ndarray) -> None:
+        if self._crows is not None:
+            return
+        height, width = frame_bgr.shape[0], frame_bgr.shape[1]
+        self._crows = CrowSystem(
+            count=self.cfg.crow_count,
+            size_min=self.cfg.crow_size_min,
+            size_max=self.cfg.crow_size_max,
+            width=width,
+            height=height,
+        )
+
+    def _has_leftovers(self) -> bool:
+        if self._feathers is not None and self._feathers.particle_count > 0:
+            return True
+        if self._crows is not None and self._crows.particle_count > 0:
+            return True
+        return False
+
+    def _render_crows(self, frame_bgr: np.ndarray, dt_ms: int) -> np.ndarray:
+        if self._crows is None:
+            return frame_bgr
+        self._crows.update(dt_ms)
+        return self._crows.render(frame_bgr)
 
     def _render_feathers(self, frame_bgr: np.ndarray, dt_ms: int) -> np.ndarray:
         if self._feathers is None:
@@ -310,6 +345,10 @@ class JutsuCamApp:
                     fps_display,
                     "ESC = batal",
                 )
+                if self.cfg.show_landmarks and self._detector is not None:
+                    preview = render_landmark_debug(
+                        preview, self._detector.last_hands, seal
+                    )
                 if self._vcam is not None:
                     self._vcam.send(out)
                     self._vcam.sleep_until_next_frame()

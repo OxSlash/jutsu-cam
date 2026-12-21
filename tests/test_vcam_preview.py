@@ -119,3 +119,22 @@ def test_close_calibration_swallows_missing_window(monkeypatch):
 
     monkeypatch.setattr(cv2, "destroyWindow", _boom)
     preview.close_calibration()
+
+
+def test_render_landmark_debug_does_not_mutate_and_draws():
+    from jutsucam.preview import render_landmark_debug
+
+    frame = np.full((240, 320, 3), 30, np.uint8)
+    hand = [(0.5, 0.5, 0.0)] * 21
+    out = render_landmark_debug(frame, [hand], True)
+    assert out.shape == frame.shape
+    assert frame.mean() == 30
+    assert not np.array_equal(out, frame)
+
+
+def test_render_landmark_debug_handles_no_hands():
+    from jutsucam.preview import render_landmark_debug
+
+    frame = np.full((120, 160, 3), 30, np.uint8)
+    out = render_landmark_debug(frame, [], False)
+    assert not np.array_equal(out, frame)

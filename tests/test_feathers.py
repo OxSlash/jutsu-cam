@@ -84,6 +84,19 @@ def test_render_does_not_mutate_input_frame():
     assert not np.array_equal(out, frame)
 
 
+def test_feather_render_is_elongated():
+    fs = FeatherSystem(count=1, size_min=40, size_max=40, width=120, height=120, seed=1)
+    mask = np.zeros((120, 120), np.uint8)
+    mask[60:61, 60:61] = 255
+    fs.spawn_from_mask(mask)
+    frame = np.full((120, 120, 3), 200, np.uint8)
+    out = fs.render(frame)
+    changed = np.argwhere(out.mean(axis=2) < 150)
+    height = changed[:, 0].max() - changed[:, 0].min() + 1
+    width = changed[:, 1].max() - changed[:, 1].min() + 1
+    assert height / max(width, 1) > 2.0
+
+
 def test_render_charge_flick_does_not_mutate_input():
     frame = np.full((16, 16, 3), 90, np.uint8)
     original = frame.copy()

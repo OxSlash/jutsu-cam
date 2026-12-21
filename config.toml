@@ -14,6 +14,10 @@ appear_ms = 600
 count = 220
 size = [6, 14]
 
+[effect.crow]
+count = 18
+size = [28, 56]
+
 [camera]
 index = 0
 width = 1280

@@ -16,6 +16,9 @@ class Config:
     feather_count: int = 220
     feather_size_min: int = 6
     feather_size_max: int = 14
+    crow_count: int = 18
+    crow_size_min: int = 28
+    crow_size_max: int = 56
     vanish_ms: int = 800
     appear_ms: int = 600
     camera_index: int = 0
@@ -71,6 +74,14 @@ def load_config(path: str | None = None) -> Config:
         if isinstance(size, (list, tuple)) and len(size) == 2:
             overrides["feather_size_min"] = int(size[0])
             overrides["feather_size_max"] = int(size[1])
+    crow = _section(effect, "crow")
+    if "count" in crow:
+        overrides["crow_count"] = int(crow["count"])
+    if "size" in crow:
+        size = crow["size"]
+        if isinstance(size, (list, tuple)) and len(size) == 2:
+            overrides["crow_size_min"] = int(size[0])
+            overrides["crow_size_max"] = int(size[1])
 
     camera = _section(data, "camera")
     if "index" in camera:
