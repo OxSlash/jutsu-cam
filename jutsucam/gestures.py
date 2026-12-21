@@ -6,55 +6,76 @@ import cv2
 import mediapipe as mp
 import numpy as np
 
-
-STRAIGHT_MIN_DEG = 150.0
-FOLDED_MAX_DEG = 100.0
 WRIST_DISTANCE_MAX = 0.35
 WRIST_Y_MIN = 0.35
-FINGER_SPECS = (
-    (5, 6, 8, True),
-    (9, 10, 12, True),
-    (13, 14, 16, False),
-    (17, 18, 20, False),
-)
+SINGLE_WRIST_Y_MIN = 0.5
+SINGLE_CENTER_MIN = 0.3
+SINGLE_CENTER_MAX = 0.7
+SINGLE_UPRIGHT_RATIO = 0.3
+INDEX_STRAIGHT_MIN = 1.8
+OTHER_FOLDED_MAX = 1.25
+INDEX_MCP = 5
+INDEX_TIP = 8
+MIDDLE_MCP = 9
+RING_TIP = 16
+PINKY_TIP = 20
 
 
-def finger_angle_deg(
-    hand: list[tuple[float, float, float]], mcp: int, pip: int, tip: int
-) -> float:
-    ax = hand[mcp][0] - hand[pip][0]
-    ay = hand[mcp][1] - hand[pip][1]
-    bx = hand[tip][0] - hand[pip][0]
-    by = hand[tip][1] - hand[pip][1]
-    norm_a = math.hypot(ax, ay)
-    norm_b = math.hypot(bx, by)
-    if norm_a == 0.0 or norm_b == 0.0:
-        return 180.0
-    cosine = (ax * bx + ay * by) / (norm_a * norm_b)
-    cosine = max(-1.0, min(1.0, cosine))
-    return math.degrees(math.acos(cosine))
+def hand_reach_ratios(
+    hand: list[tuple[float, float, float]],
+) -> tuple[float, float, float]:
+    wrist = hand[0]
+    palm = math.hypot(hand[MIDDLE_MCP][0] - wrist[0], hand[MIDDLE_MCP][1] - wrist[1])
+    if palm <= 0.0:
+        return (0.0, 0.0, 0.0)
+    index = math.hypot(hand[INDEX_TIP][0] - wrist[0], hand[INDEX_TIP][1] - wrist[1])
+    ring = math.hypot(hand[RING_TIP][0] - wrist[0], hand[RING_TIP][1] - wrist[1])
+    pinky = math.hypot(hand[PINKY_TIP][0] - wrist[0], hand[PINKY_TIP][1] - wrist[1])
+    return (index / palm, ring / palm, pinky / palm)
 
 
 def hand_is_seal(hand: list[tuple[float, float, float]]) -> bool:
     if len(hand) < 21:
         return False
     wrist_y = hand[0][1]
-    if hand[8][1] >= wrist_y or hand[12][1] >= wrist_y:
+    if hand[INDEX_TIP][1] >= wrist_y:
         return False
-    for mcp, pip, tip, straight in FINGER_SPECS:
-        angle = finger_angle_deg(hand, mcp, pip, tip)
-        if straight and angle < STRAIGHT_MIN_DEG:
-            return False
-        if not straight and angle > FOLDED_MAX_DEG:
-            return False
+    index, ring, pinky = hand_reach_ratios(hand)
+    if index < INDEX_STRAIGHT_MIN:
+        return False
+    if ring > OTHER_FOLDED_MAX or pinky > OTHER_FOLDED_MAX:
+        return False
     return True
+
+
+def is_upright_index(hand: list[tuple[float, float, float]]) -> bool:
+    wrist = hand[0]
+    tip = hand[INDEX_TIP]
+    dx = abs(tip[0] - wrist[0])
+    dy = wrist[1] - tip[1]
+    if dy <= 0.0:
+        return False
+    return dy > dx * SINGLE_UPRIGHT_RATIO
+
+
+def single_hand_is_seal(hand: list[tuple[float, float, float]]) -> bool:
+    if not hand_is_seal(hand):
+        return False
+    wrist = hand[0]
+    if wrist[1] <= SINGLE_WRIST_Y_MIN:
+        return False
+    if not (SINGLE_CENTER_MIN <= wrist[0] <= SINGLE_CENTER_MAX):
+        return False
+    return is_upright_index(hand)
 
 
 def is_seal_pose(
     hands: list[list[tuple[float, float, float]]], confidence_min: float
 ) -> bool:
-    if len(hands) < 2:
+    if not hands:
         return False
+    if len(hands) == 1:
+        return single_hand_is_seal(hands[0])
     first = hands[0]
     second = hands[1]
     if not first or not second:

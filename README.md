@@ -50,12 +50,16 @@ Seal = kedua tangan ditangkupkan di depan dada dengan telunjuk dan tengah lurus
 ke atas, jari manis dan kelingking terlipat. Tahan 0.6 detik. Satu tahan = satu
 transisi, harus dilepas dulu sebelum trigger lagi.
 
+Catatan: saat kedua tangan menempel, model tangan sering cuma bisa membaca satu
+tangan. Karena itu satu tangan pun dianggap seal asal jelas: telunjuk lurus
+tegak, jari lain terlipat, dan tangan di tengah-bawah frame.
+
 Saat menghilang, siluetmu pecah jadi bulu hitam plus sekelompok gagak yang
 terbang keluar.
 
 Kalau seal terasa susah kebaca, nyalakan `show_landmarks = true` di bagian
 `[dev]` `config.toml`. Preview akan menampilkan titik-titik sendi tangan dan
-status `seal: YA/TIDAK` supaya kelihatan jari mana yang belum terbaca.
+status `seal: YA/TIDAK`.
 
 ```
 NORMAL → CHARGING → VANISHING → HIDDEN → APPEARING → NORMAL
@@ -71,8 +75,8 @@ resolusi, hotkey, ambang auto-cancel, ambang kebersihan kalibrasi. Default
 `process_scale = 0.5` karena 720p penuh butuh ~173 ms per frame di CPU; 640x360
 cuma ~51 ms.
 
-Batas sudut jari buat seal ada di `jutsucam/gestures.py`
-(`STRAIGHT_MIN_DEG`, `FOLDED_MAX_DEG`) kalau perlu dilonggarkan.
+Ambang gestur ada di `jutsucam/gestures.py`: `INDEX_STRAIGHT_MIN`,
+`OTHER_FOLDED_MAX`, `SINGLE_WRIST_Y_MIN`, `SINGLE_CENTER_MIN/MAX`.
 
 ## Batasan
 

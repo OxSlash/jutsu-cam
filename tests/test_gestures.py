@@ -1,19 +1,17 @@
-from jutsucam.gestures import finger_angle_deg, is_seal_pose
+from jutsucam.gestures import hand_reach_ratios, is_seal_pose
 
 
-def _hand(x, y, index=True, middle=True, ring=False, pinky=False):
+def _hand(x, y, index=True, ring=False, pinky=False):
     pts = [(x, y, 0.0)] * 21
-    specs = (
-        (5, index, -0.03),
-        (9, middle, -0.01),
-        (13, ring, 0.01),
-        (17, pinky, 0.03),
-    )
-    for base, up, dx in specs:
-        pts[base] = (x + dx, y - 0.06, 0.0)
-        pts[base + 1] = (x + dx, y - 0.09, 0.0)
-        pts[base + 2] = (x + dx, y - (0.12 if up else 0.05), 0.0)
-        pts[base + 3] = (x + dx, y - (0.15 if up else 0.03), 0.0)
+    pts[9] = (x, y - 0.10, 0.0)
+    pts[5] = (x - 0.03, y - 0.09, 0.0)
+    pts[6] = (x - 0.03, y - (0.17 if index else 0.05), 0.0)
+    pts[7] = (x - 0.03, y - (0.22 if index else 0.04), 0.0)
+    pts[8] = (x - 0.03, y - (0.27 if index else 0.03), 0.0)
+    pts[13] = (x + 0.01, y - 0.09, 0.0)
+    pts[16] = (x + 0.01, y - (0.27 if ring else 0.03), 0.0)
+    pts[17] = (x + 0.03, y - 0.08, 0.0)
+    pts[20] = (x + 0.03, y - (0.26 if pinky else 0.02), 0.0)
     return pts
 
 
@@ -86,11 +84,6 @@ def test_seal_rejected_when_index_folded():
     assert is_seal_pose(hands, 0.6) is False
 
 
-def test_seal_rejected_when_middle_folded():
-    hands = [_hand(0.45, 0.55, middle=False), _hand(0.55, 0.55)]
-    assert is_seal_pose(hands, 0.6) is False
-
-
 def test_seal_rejected_when_ring_extended():
     hands = [_hand(0.45, 0.55, ring=True), _hand(0.55, 0.55)]
     assert is_seal_pose(hands, 0.6) is False
@@ -106,18 +99,51 @@ def test_seal_requires_both_hands_shaped():
     assert is_seal_pose(hands, 0.6) is False
 
 
-def test_seal_rejected_when_extended_fingers_point_down():
+def test_reach_ratios_index_straight_and_ring_folded():
+    ratios = hand_reach_ratios(_hand(0.5, 0.5))
+    index, ring, pinky = ratios
+    assert index > 2.0
+    assert ring < 1.0
+    assert pinky < 1.0
+
+
+def test_reach_ratios_ring_extended():
+    index, ring, pinky = hand_reach_ratios(_hand(0.5, 0.5, ring=True))
+    assert ring > 2.0
+
+
+def test_seal_accepts_pose_where_middle_finger_is_misread():
     hand = _hand(0.45, 0.55)
-    hand[8] = (hand[8][0], 0.75, 0.0)
-    hand[12] = (hand[12][0], 0.75, 0.0)
-    assert is_seal_pose([hand, _hand(0.55, 0.55)], 0.6) is False
+    hand[12] = (hand[12][0], 0.40, 0.0)
+    assert is_seal_pose([hand, _hand(0.55, 0.55)], 0.6) is True
 
 
-def test_finger_angle_straight_is_180():
-    hand = _hand(0.5, 0.5)
-    assert abs(finger_angle_deg(hand, 5, 6, 8) - 180.0) < 1e-6
+def test_seal_accepts_single_hand_centered_and_upright():
+    assert is_seal_pose([_hand(0.5, 0.7)], 0.6) is True
 
 
-def test_finger_angle_folded_is_small():
-    hand = _hand(0.5, 0.5, ring=False)
-    assert finger_angle_deg(hand, 13, 14, 16) < 90.0
+def test_single_hand_rejected_when_not_centered():
+    assert is_seal_pose([_hand(0.1, 0.7)], 0.6) is False
+    assert is_seal_pose([_hand(0.9, 0.7)], 0.6) is False
+
+
+def test_single_hand_rejected_when_high_in_frame():
+    assert is_seal_pose([_hand(0.5, 0.4)], 0.6) is False
+
+
+def test_single_hand_rejected_when_index_folded():
+    assert is_seal_pose([_hand(0.5, 0.7, index=False)], 0.6) is False
+
+
+def test_single_hand_rejected_when_ring_extended():
+    assert is_seal_pose([_hand(0.5, 0.7, ring=True)], 0.6) is False
+
+
+def test_single_hand_rejected_when_index_points_sideways():
+    hand = _hand(0.5, 0.7)
+    hand[8] = (0.85, 0.66, 0.0)
+    assert is_seal_pose([hand], 0.6) is False
+
+
+def test_no_seal_with_zero_hands_still_false():
+    assert is_seal_pose([], 0.6) is False
