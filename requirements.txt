@@ -1,0 +1,5 @@
+mediapipe==1.5.0
+pyvirtualcam==0.15.0
+opencv-contrib-python
+numpy
+pytest

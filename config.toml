@@ -1,0 +1,33 @@
+[gesture]
+hold_ms = 600
+confidence_min = 0.6
+release_grace_ms = 120
+
+[charge]
+duration_ms = 900
+
+[effect]
+vanish_ms = 800
+appear_ms = 600
+
+[effect.feather]
+count = 220
+size = [6, 14]
+
+[camera]
+index = 0
+width = 1280
+height = 720
+fps = 30
+process_scale = 0.5
+
+[hotkey]
+global = "ctrl+shift+j"
+
+[cleanplate]
+calibration_frames = 45
+path = "cleanplate.npy"
+motion_cancel_threshold = 12.0
+
+[dev]
+show_landmarks = false
