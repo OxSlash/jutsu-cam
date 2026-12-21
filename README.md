@@ -126,9 +126,11 @@ dengan ESC / Ctrl+Shift+J**, dan frame langsung kembali normal.
 - **Tidak ada rekaman ke disk.** Satu-satunya file yang ditulis adalah
   `cleanplate.npy` (snapshot ruangan kosong); frame video tidak pernah disimpan.
 - **Satu mesin, satu pengguna.** Bukan produk multi-user.
-- **Delegate inference: CPU.** GPU delegate MediaPipe Tasks di Windows terbatas;
-  kalau fps saat efek aktif terasa kurang, turunkan `camera.process_scale`
-  (resolusi proses, capture & virtual cam tetap).
+- **Delegate inference: CPU.** GPU delegate MediaPipe Tasks di Windows terbatas.
+  Default v1 memakai `camera.process_scale = 0.5` (segmentasi di 640x360, lalu
+  mask di-upscale; capture & virtual cam tetap resolusi penuh) karena 720p
+  penuh butuh ~173 ms/frame. Kalau fps masih kurang, turunkan lagi ke 0.4;
+  kalau mesinmu kuat, naikkan ke 0.75–1.0 (ukur ulang — lihat `docs/TESTING.md`).
 
 ---
 
@@ -154,6 +156,7 @@ Ini peta besarnya. Kode ditata per komponen supaya tiap teknik bisa dibaca terpi
 | `jutsucam/__main__.py` | Entry point `python -m jutsucam`, parsing argumen CLI | `argparse`, shutdown bersih (`KeyboardInterrupt`) |
 | `scripts/download_models.py` | Unduh aset model MediaPipe (idempoten, ada progress) | `urllib.request.urlretrieve`, skrip setup idempoten, path relatif ke repo |
 | `tests/` | Unit test ringan tanpa kamera: config, state machine, gesture math, smoothing, clean plate, bulu, compositor, preview | Testing logika murni dengan data sintetis |
+| `docs/TESTING.md` | Catatan uji manual end-to-end + angka fps/latency terukur + hasil tuning | Cara memverifikasi pipeline real-time dan mendokumentasikan hasil ukur |
 
 Urutan baca yang disarankan kalau tujuanmu belajar: `config.py` → `state.py` →
 `gestures.py` → `segmentation.py` → `cleanplate.py` → `compositor.py` →
