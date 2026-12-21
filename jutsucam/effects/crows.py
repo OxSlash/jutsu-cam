@@ -18,6 +18,8 @@ SPEED_MIN_PX_S = 120.0
 SPEED_MAX_PX_S = 260.0
 UP_BIAS = 0.55
 MARGIN_PX = 24.0
+WING_FINGERS = 7
+TAIL_FEATHERS = 5
 
 
 @dataclass
@@ -137,7 +139,7 @@ class CrowSystem:
             py = oy + lx * sin_h + ly * cos_h
             return (int(round(px)), int(round(py)))
 
-        body_axes = (max(int(round(size * 0.32)), 1), max(int(round(size * 0.13)), 1))
+        body_axes = (max(int(round(size * 0.30)), 1), max(int(round(size * 0.12)), 1))
         cv2.ellipse(
             mask,
             to_patch(0.0, 0.0),
@@ -149,52 +151,71 @@ class CrowSystem:
             thickness=-1,
             lineType=cv2.LINE_AA,
         )
-        head_center = to_patch(size * 0.36, 0.0)
+        head_center = to_patch(size * 0.40, 0.0)
         cv2.circle(
             mask,
             head_center,
-            max(int(round(size * 0.13)), 1),
+            max(int(round(size * 0.12)), 1),
             255,
             thickness=-1,
             lineType=cv2.LINE_AA,
         )
         beak = np.array(
             [
-                to_patch(size * 0.46, size * 0.05),
-                to_patch(size * 0.70, 0.0),
-                to_patch(size * 0.46, -size * 0.05),
+                to_patch(size * 0.48, size * 0.055),
+                to_patch(size * 0.70, size * 0.02),
+                to_patch(size * 0.78, 0.0),
+                to_patch(size * 0.70, -size * 0.02),
+                to_patch(size * 0.48, -size * 0.055),
             ],
             np.int32,
         )
         cv2.fillPoly(mask, [beak], 255, lineType=cv2.LINE_AA)
-        tail = np.array(
-            [
-                to_patch(-size * 0.24, size * 0.10),
-                to_patch(-size * 0.60, size * 0.20),
-                to_patch(-size * 0.52, 0.0),
-                to_patch(-size * 0.60, -size * 0.20),
-                to_patch(-size * 0.24, -size * 0.10),
-            ],
-            np.int32,
-        )
-        cv2.fillPoly(mask, [tail], 255, lineType=cv2.LINE_AA)
-        spread = 0.35 + 0.65 * abs(math.sin(crow.flap_phase))
-        wing_span = size * 0.68 * spread
+        tail_points = [to_patch(-size * 0.22, size * 0.10)]
+        for i in range(TAIL_FEATHERS):
+            frac = i / max(TAIL_FEATHERS - 1, 1)
+            side = (frac - 0.5) * 2.0
+            tip = to_patch(
+                -size * 0.66 - size * 0.06 * (1.0 - abs(side)), side * size * 0.28
+            )
+            valley = to_patch(-size * 0.58, side * size * 0.16 + size * 0.06)
+            tail_points.append(tip)
+            tail_points.append(valley)
+        tail_points.append(to_patch(-size * 0.22, -size * 0.10))
+        cv2.fillPoly(mask, [np.array(tail_points, np.int32)], 255, lineType=cv2.LINE_AA)
+        spread = 0.30 + 0.70 * abs(math.sin(crow.flap_phase))
+        wing_span = size * 0.92 * spread
         sweep = size * 0.14 * math.cos(crow.flap_phase)
         for side in (1.0, -1.0):
-            wing = np.array(
-                [
-                    to_patch(size * 0.18, side * size * 0.06),
-                    to_patch(size * 0.14 + sweep, side * wing_span * 0.42),
-                    to_patch(size * 0.00 + sweep, side * wing_span * 0.78),
-                    to_patch(-size * 0.18, side * wing_span),
-                    to_patch(-size * 0.22, side * wing_span * 0.72),
-                    to_patch(-size * 0.26, side * wing_span * 0.38),
-                    to_patch(-size * 0.18, side * size * 0.06),
-                ],
-                np.int32,
-            )
-            cv2.fillPoly(mask, [wing], 255, lineType=cv2.LINE_AA)
+            shoulder_x = size * 0.14
+            shoulder_y = side * size * 0.06
+            points = [
+                to_patch(shoulder_x, shoulder_y),
+                to_patch(shoulder_x - size * 0.02, side * wing_span * 0.42),
+            ]
+            outer = []
+            for i in range(WING_FINGERS):
+                frac = i / max(WING_FINGERS - 1, 1)
+                angle = math.radians(74.0 - 58.0 * frac)
+                valley_len = wing_span * (0.78 - 0.22 * frac)
+                tip_len = wing_span * (1.00 - 0.34 * frac)
+                vx = (
+                    shoulder_x
+                    - size * 0.04
+                    + math.cos(angle) * valley_len
+                    + sweep * frac
+                )
+                vy = shoulder_y + math.sin(angle) * valley_len
+                tx = shoulder_x - size * 0.04 + math.cos(angle) * tip_len + sweep * frac
+                ty = shoulder_y + math.sin(angle) * tip_len
+                outer.append(to_patch(vx, side * vy))
+                outer.append(to_patch(tx, side * ty))
+            points.extend(outer)
+            points.append(to_patch(-size * 0.24, side * size * 0.09))
+            points.append(to_patch(-size * 0.14, side * size * 0.04))
+            cv2.fillPoly(mask, [np.array(points, np.int32)], 255, lineType=cv2.LINE_AA)
+        eye_center = to_patch(size * 0.42, -size * 0.045)
+        eye_radius = max(int(round(size * 0.032)), 1)
         px0 = max(x0, 0)
         py0 = max(y0, 0)
         px1 = min(x1, width)
@@ -205,6 +226,21 @@ class CrowSystem:
         blend = (sub.astype(np.float32) / 255.0) * alpha
         patch = buffer[py0:py1, px0:px1]
         patch *= (1.0 - blend)[..., None]
+        ex = eye_center[0] - px0
+        ey = eye_center[1] - py0
+        if 0 <= ex < patch.shape[1] and 0 <= ey < patch.shape[0]:
+            eye_layer = np.zeros((patch.shape[0], patch.shape[1]), np.uint8)
+            cv2.circle(
+                eye_layer,
+                (ex, ey),
+                eye_radius,
+                255,
+                thickness=-1,
+                lineType=cv2.LINE_AA,
+            )
+            eye_blend = (eye_layer.astype(np.float32) / 255.0) * alpha
+            red = np.array([40.0, 30.0, 200.0], np.float32)
+            patch += (red - patch) * eye_blend[..., None]
 
     def _spawn(self, x: float, y: float, center_x: float, center_y: float) -> None:
         angle = math.atan2(y - center_y, x - center_x)
