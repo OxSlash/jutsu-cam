@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 
 import cv2
 import numpy as np
+
+from jutsucam.effects.sprites import blit, mip_chain
 
 GRAVITY_PX_S2 = 140.0
 DRAG_COEFF = 2.6
@@ -17,6 +20,7 @@ ALPHA_FADE_START_S = 1.0
 MAX_DT_S = 0.12
 MIN_DT_S = 1e-6
 MAX_RENDER_SIZE_PX = 64.0
+TINT_BGR = (105.0, 82.0, 70.0)
 
 
 @dataclass
@@ -113,8 +117,10 @@ class FeatherSystem:
             particle.vy = particle.vy * drag + GRAVITY_PX_S2 * dt
             motion.world_x += particle.vx * dt
             sway_scale = _decay_scale(motion.age_s, SWAY_FADE_START_S, SWAY_FADE_END_S)
-            sway = SWAY_AMPLITUDE_PX * sway_scale * math.sin(
-                SWAY_RATE * motion.age_s + particle.sway_phase
+            sway = (
+                SWAY_AMPLITUDE_PX
+                * sway_scale
+                * math.sin(SWAY_RATE * motion.age_s + particle.sway_phase)
             )
             particle.x = motion.world_x + sway
             particle.y += particle.vy * dt
@@ -136,58 +142,37 @@ class FeatherSystem:
     def render(self, frame_bgr: np.ndarray) -> np.ndarray:
         if self.particle_count == 0 or frame_bgr.ndim != 3:
             return frame_bgr
-        height, width = frame_bgr.shape[0], frame_bgr.shape[1]
-        buffer = frame_bgr.astype(np.float32, copy=True)
-        for particle in self.particles:
+        buffer = frame_bgr.copy()
+        mips = _feather_mips()
+        for particle, motion in zip(self.particles, self._motion):
             size = min(float(particle.size), MAX_RENDER_SIZE_PX)
             alpha = float(np.clip(particle.alpha, 0.0, 1.0))
             if alpha <= 0.0:
                 continue
-            center_x = int(math.floor(particle.x))
-            center_y = int(math.floor(particle.y))
-            radius_x = max(int(round(size * 0.28)), 1)
-            radius_y = max(int(round(size * 0.75)), 1)
-            angle = math.degrees(0.35 * math.sin(particle.sway_phase))
-            x0 = center_x - radius_y - 1
-            x1 = center_x + radius_y + 2
-            y0 = center_y - radius_y - 1
-            y1 = center_y + radius_y + 2
-            if x1 <= 0 or y1 <= 0 or x0 >= width or y0 >= height:
-                continue
-            patch = buffer[max(y0, 0) : min(y1, height), max(x0, 0) : min(x1, width)]
-            if patch.size == 0:
-                continue
-            full_h = y1 - y0
-            full_w = x1 - x0
-            overlay = np.zeros((full_h, full_w, 4), np.float32)
-            center = (full_w // 2, full_h // 2)
-            cv2.ellipse(
-                overlay,
-                center,
-                (radius_x, radius_y),
-                angle,
-                0.0,
-                360.0,
-                (0.0, 0.0, 0.0, 1.0),
-                thickness=-1,
-                lineType=cv2.LINE_AA,
+            level = 0
+            while level < len(mips) - 1 and mips[level + 1].shape[0] >= size * 1.6:
+                level += 1
+            sprite = mips[level]
+            unit = size * 1.6 / sprite.shape[0]
+            phase = particle.sway_phase
+            angle = 0.35 * math.sin(phase) + 0.8 * math.sin(
+                2.2 * motion.age_s
+            ) * math.cos(phase)
+            flip = 0.45 + 0.55 * abs(math.cos(3.0 * motion.age_s + phase * 0.0))
+            cos_a, sin_a = math.cos(angle), math.sin(angle)
+            matrix = np.array(
+                [
+                    [cos_a * unit * flip, -sin_a * unit, 0.0],
+                    [sin_a * unit * flip, cos_a * unit, 0.0],
+                ]
             )
-            cv2.line(
-                overlay,
-                (center[0], center[1] - radius_y),
-                (center[0], center[1] + radius_y),
-                (0.0, 0.0, 0.0, 0.55),
-                max(int(round(radius_x * 0.35)), 1),
-                lineType=cv2.LINE_AA,
+            anchor = matrix[:, :2] @ np.array(
+                [sprite.shape[1] / 2.0, sprite.shape[0] / 2.0]
             )
-            patch_h, patch_w = patch.shape[0], patch.shape[1]
-            crop = overlay[
-                max(-y0, 0) : max(-y0, 0) + patch_h,
-                max(-x0, 0) : max(-x0, 0) + patch_w,
-            ]
-            blend_alpha = alpha * crop[..., 3:4]
-            patch[..., 0:3] *= 1.0 - blend_alpha
-        return np.clip(buffer, 0.0, 255.0).astype(np.uint8)
+            matrix[0, 2] = particle.x - anchor[0]
+            matrix[1, 2] = particle.y - anchor[1]
+            blit(buffer, sprite, matrix, alpha, TINT_BGR)
+        return buffer
 
     def _spawn(self, x: float, y: float) -> None:
         size = float(self.rng.uniform(self.size_min, self.size_max))
@@ -206,6 +191,44 @@ class FeatherSystem:
             )
         )
         self._motion.append(_Motion(world_x=x))
+
+
+@lru_cache(maxsize=1)
+def _feather_mips() -> list[np.ndarray]:
+    height, width = 256, 96
+    shade = np.zeros((height, width), np.uint8)
+    alpha = np.zeros((height, width), np.uint8)
+    outline = np.array(
+        [
+            (48, 6),
+            (62, 40),
+            (70, 92),
+            (66, 130),
+            (71, 138),
+            (65, 144),
+            (62, 182),
+            (52, 212),
+            (44, 212),
+            (32, 178),
+            (27, 128),
+            (33, 122),
+            (27, 114),
+            (30, 62),
+            (40, 24),
+        ],
+        np.int32,
+    )
+    cv2.fillPoly(shade, [outline], 16, cv2.LINE_AA)
+    cv2.fillPoly(alpha, [outline], 245, cv2.LINE_AA)
+    for y in range(40, 200, 14):
+        for edge in (26, 72):
+            cv2.line(shade, (48, y), (edge, y - 26), 40, 2, cv2.LINE_AA)
+    shade[alpha == 0] = 0
+    cv2.line(shade, (48, 18), (48, 212), 150, 3, cv2.LINE_AA)
+    cv2.line(alpha, (48, 210), (48, 250), 230, 4, cv2.LINE_AA)
+    cv2.line(shade, (48, 212), (48, 250), 90, 4, cv2.LINE_AA)
+    sprite = cv2.merge([shade, alpha, np.zeros_like(alpha)])
+    return mip_chain(cv2.GaussianBlur(sprite, (3, 3), 0), 4)
 
 
 def _decay_scale(age_s: float, start_s: float, end_s: float) -> float:
