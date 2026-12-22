@@ -100,3 +100,89 @@ def test_crow_wings_have_feather_fingers():
         transitions = int(np.sum(line[1:] != line[:-1]))
         best = max(best, transitions)
     assert best >= 8
+
+
+def test_crows_fly_outward_not_only_upward():
+    cs = CrowSystem(count=40, size_min=20, size_max=40, width=800, height=800, seed=11)
+    mask = np.zeros((800, 800), np.uint8)
+    mask[380:420, 380:420] = 255
+    cs.spawn_from_mask(mask)
+    upward = sum(1 for c in cs.particles if c.vy < -40.0)
+    sideways = sum(1 for c in cs.particles if abs(c.vx) > 40.0)
+    assert sideways >= upward
+
+
+def test_crows_have_individual_flap_rates():
+    cs = CrowSystem(count=12, size_min=20, size_max=40, width=400, height=400, seed=3)
+    mask = np.zeros((400, 400), np.uint8)
+    mask[190:210, 190:210] = 255
+    cs.spawn_from_mask(mask)
+    rates = {round(c.flap_rate, 3) for c in cs.particles}
+    assert len(rates) > 1
+
+
+def test_crows_reach_fast_initial_speed():
+    cs = CrowSystem(count=30, size_min=20, size_max=40, width=800, height=800, seed=5)
+    mask = np.zeros((800, 800), np.uint8)
+    mask[380:420, 380:420] = 255
+    cs.spawn_from_mask(mask)
+    fastest = max(math.hypot(c.vx, c.vy) for c in cs.particles)
+    assert fastest > 300.0
+
+
+def test_crow_render_draws_small_before_large(monkeypatch):
+    cs = CrowSystem(count=3, size_min=20, size_max=60, width=200, height=200, seed=1)
+    mask = np.zeros((200, 200), np.uint8)
+    mask[90:110, 90:110] = 255
+    cs.spawn_from_mask(mask)
+    for crow, size in zip(cs.particles, (55.0, 22.0, 38.0)):
+        crow.size = size
+    order = []
+    monkeypatch.setattr(
+        cs,
+        "_draw_crow",
+        lambda buf, crow, alpha, w, h: order.append(crow.size),
+    )
+    frame = np.full((200, 200, 3), 200, np.uint8)
+    cs.render(frame)
+    assert order == sorted(order)
+
+
+def test_crow_edges_are_softened():
+    out, _, _ = _single_crow()
+    gray = out.mean(axis=2)
+    soft = (gray > 110) & (gray < 190)
+    assert int(soft.sum()) > 1500
+
+
+def test_crow_red_eye_is_dimmed():
+    out, _, _ = _single_crow()
+    red = (out[..., 2].astype(np.int16) - out[..., 0].astype(np.int16)) > 60
+    ys, xs = np.nonzero(red)
+    assert ys.size >= 4
+    peak = int(out[ys, xs, 2].max())
+    assert peak < 180
+
+
+def test_crow_red_eye_scales_with_alpha():
+    cs = CrowSystem(count=1, size_min=120, size_max=120, width=300, height=300, seed=5)
+    mask = np.zeros((300, 300), np.uint8)
+    mask[150:151, 150:151] = 255
+    cs.spawn_from_mask(mask)
+    c = cs.particles[0]
+    c.vx = 120.0
+    c.vy = 0.0
+    c.heading = 0.0
+    c.flap_phase = math.pi / 2
+    cs.update(1)
+    frame = np.full((300, 300, 3), 200, np.uint8)
+    solid = cs.render(frame)
+    red_solid = (solid[..., 2].astype(np.int16) - solid[..., 0].astype(np.int16)) > 60
+    ys, xs = np.nonzero(red_solid)
+    solid_peak = int(solid[ys, xs, 2].max())
+    c.alpha = 0.35
+    faint = cs.render(frame)
+    red_faint = (faint[..., 2].astype(np.int16) - faint[..., 0].astype(np.int16)) > 60
+    ys2, xs2 = np.nonzero(red_faint)
+    faint_peak = int(faint[ys2, xs2, 2].max()) if ys2.size else 0
+    assert faint_peak < solid_peak

@@ -159,6 +159,47 @@ def test_leftover_particles_finish_fading_in_normal():
     assert app._feathers.particle_count == 0
 
 
+def test_appearing_renders_and_updates_crows():
+    plate = np.full((120, 160, 3), 50, np.uint8)
+    app = JutsuCamApp(
+        Config(), enable_vcam=False, plate=plate, segmenter=_FakeSegmenter()
+    )
+    frame = np.full((120, 160, 3), 200, np.uint8)
+    for t in range(0, 2600, 33):
+        app.process_frame(frame, t, seal=True)
+    assert app.state_machine.state == JutsuState.HIDDEN
+    app.process_frame(frame, 2633, seal=False)
+    appearing_at = None
+    for t in range(2700, 4200, 33):
+        app.process_frame(frame, t, seal=True)
+        if app.state_machine.state == JutsuState.APPEARING:
+            appearing_at = t
+            break
+    assert appearing_at is not None
+    assert app._crows is not None
+    before = [(c.x, c.y) for c in app._crows.particles]
+    app.process_frame(frame, appearing_at + 33, seal=True)
+    after = [(c.x, c.y) for c in app._crows.particles]
+    assert after != before
+
+
+def test_appearing_spawns_fresh_crows():
+    plate = np.full((120, 160, 3), 50, np.uint8)
+    app = JutsuCamApp(
+        Config(), enable_vcam=False, plate=plate, segmenter=_FakeSegmenter()
+    )
+    frame = np.full((120, 160, 3), 200, np.uint8)
+    for t in range(0, 2600, 33):
+        app.process_frame(frame, t, seal=True)
+    app.process_frame(frame, 2633, seal=False)
+    for t in range(2700, 4200, 33):
+        app.process_frame(frame, t, seal=True)
+        if app.state_machine.state == JutsuState.APPEARING:
+            break
+    assert app.state_machine.state == JutsuState.APPEARING
+    assert app._crows.particle_count > 0
+
+
 def test_missing_models_directory_raises_clear_error(tmp_path):
     cfg = Config()
     app = JutsuCamApp(

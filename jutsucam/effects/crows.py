@@ -14,12 +14,19 @@ DRAG_COEFF = 1.4
 LIFT_PX_S2 = 60.0
 GRAVITY_PX_S2 = 90.0
 FLAP_RATE = 11.0
-SPEED_MIN_PX_S = 120.0
-SPEED_MAX_PX_S = 260.0
-UP_BIAS = 0.55
+SPEED_MIN_PX_S = 160.0
+SPEED_MAX_PX_S = 480.0
+UP_BIAS = 0.20
 MARGIN_PX = 24.0
 WING_FINGERS = 7
 TAIL_FEATHERS = 5
+FLAP_RATE_MIN = 8.0
+FLAP_RATE_MAX = 15.0
+SPREAD_MIN_RAD = 0.25
+SPREAD_MAX_RAD = 0.85
+SOFT_EDGE_KERNEL = 5
+EYE_COLOR = (36.0, 26.0, 190.0)
+EYE_STRENGTH = 0.8
 
 
 @dataclass
@@ -32,6 +39,7 @@ class Crow:
     alpha: float
     age_s: float
     flap_phase: float
+    flap_rate: float
     heading: float
 
 
@@ -86,7 +94,7 @@ class CrowSystem:
             crow.x += crow.vx * dt
             crow.y += crow.vy * dt
             crow.heading = math.atan2(crow.vy, crow.vx)
-            crow.flap_phase += FLAP_RATE * dt
+            crow.flap_phase += crow.flap_rate * dt
             if crow.age_s <= FADE_START_S:
                 crow.alpha = 1.0
             else:
@@ -106,7 +114,7 @@ class CrowSystem:
             return frame_bgr
         height, width = frame_bgr.shape[0], frame_bgr.shape[1]
         buffer = frame_bgr.astype(np.float32, copy=True)
-        for crow in self.particles:
+        for crow in sorted(self.particles, key=lambda item: item.size):
             alpha = float(np.clip(crow.alpha, 0.0, 1.0))
             if alpha <= 0.0:
                 continue
@@ -223,7 +231,10 @@ class CrowSystem:
         if px1 <= px0 or py1 <= py0:
             return
         sub = mask[py0 - y0 : py1 - y0, px0 - x0 : px1 - x0]
-        blend = (sub.astype(np.float32) / 255.0) * alpha
+        soft = cv2.GaussianBlur(
+            sub, (SOFT_EDGE_KERNEL, SOFT_EDGE_KERNEL), sigmaX=0.0
+        )
+        blend = (soft.astype(np.float32) / 255.0) * alpha
         patch = buffer[py0:py1, px0:px1]
         patch *= (1.0 - blend)[..., None]
         ex = eye_center[0]
@@ -238,13 +249,13 @@ class CrowSystem:
                 thickness=-1,
                 lineType=cv2.LINE_AA,
             )
-            eye_blend = (eye_layer.astype(np.float32) / 255.0) * alpha
-            red = np.array([40.0, 30.0, 200.0], np.float32)
+            eye_blend = (eye_layer.astype(np.float32) / 255.0) * alpha * EYE_STRENGTH
+            red = np.array(EYE_COLOR, np.float32)
             patch += (red - patch) * eye_blend[..., None]
 
     def _spawn(self, x: float, y: float, center_x: float, center_y: float) -> None:
         angle = math.atan2(y - center_y, x - center_x)
-        angle += float(self.rng.uniform(-0.7, 0.7))
+        angle += float(self.rng.uniform(-SPREAD_MAX_RAD, SPREAD_MAX_RAD))
         angle = UP_BIAS * -math.pi / 2.0 + (1.0 - UP_BIAS) * angle
         speed = float(self.rng.uniform(SPEED_MIN_PX_S, SPEED_MAX_PX_S))
         self.particles.append(
@@ -257,6 +268,7 @@ class CrowSystem:
                 alpha=1.0,
                 age_s=0.0,
                 flap_phase=float(self.rng.uniform(0.0, 2.0 * math.pi)),
+                flap_rate=float(self.rng.uniform(FLAP_RATE_MIN, FLAP_RATE_MAX)),
                 heading=angle,
             )
         )

@@ -114,3 +114,9 @@ def test_load_config_default_path_is_package_root_config_toml():
 
 def test_repo_config_toml_matches_spec_defaults():
     assert load_config() == Config()
+
+
+def test_crow_defaults_are_dense_enough_for_720p():
+    cfg = Config()
+    assert cfg.crow_count >= 28
+    assert cfg.crow_size_max - cfg.crow_size_min >= 40

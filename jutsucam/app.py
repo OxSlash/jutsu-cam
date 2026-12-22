@@ -61,6 +61,7 @@ class JutsuCamApp:
         self._crows: CrowSystem | None = None
         self._last_now_ms: int | None = None
         self._spawned = False
+        self._appearing_spawned = False
         self._hidden_frames = 0
         self._recorder = PlateRecorder(
             cfg.calibration_frames, cfg.person_fraction_max
@@ -85,6 +86,7 @@ class JutsuCamApp:
 
         if state is JutsuState.NORMAL:
             self._spawned = False
+            self._appearing_spawned = False
             self._hidden_frames = 0
             if self._has_leftovers():
                 out = self._render_feathers(frame_bgr, dt_ms)
@@ -121,7 +123,12 @@ class JutsuCamApp:
         out = self._compositor.compose(
             frame_bgr, mask, 1.0 - self.state_machine.progress
         )
-        return self._render_feathers(out, dt_ms)
+        if not self._appearing_spawned:
+            self._ensure_crows(frame_bgr)
+            self._crows.spawn_from_mask(mask)
+            self._appearing_spawned = True
+        out = self._render_feathers(out, dt_ms)
+        return self._render_crows(out, dt_ms)
 
     def _mask_for(self, frame_bgr: np.ndarray, now_ms: int) -> np.ndarray:
         segmenter = self._ensure_segmenter()

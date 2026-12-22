@@ -16,9 +16,9 @@ class Config:
     feather_count: int = 220
     feather_size_min: int = 6
     feather_size_max: int = 14
-    crow_count: int = 18
-    crow_size_min: int = 28
-    crow_size_max: int = 56
+    crow_count: int = 32
+    crow_size_min: int = 20
+    crow_size_max: int = 64
     vanish_ms: int = 800
     appear_ms: int = 600
     camera_index: int = 0
