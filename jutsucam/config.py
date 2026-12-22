@@ -14,13 +14,13 @@ class Config:
     gesture_release_grace_ms: int = 120
     charge_duration_ms: int = 900
     feather_count: int = 220
-    feather_size_min: int = 6
-    feather_size_max: int = 14
+    feather_size_min: int = 10
+    feather_size_max: int = 30
     crow_count: int = 32
     crow_size_min: int = 20
     crow_size_max: int = 64
-    vanish_ms: int = 800
-    appear_ms: int = 600
+    vanish_ms: int = 1400
+    appear_ms: int = 2800
     camera_index: int = 0
     camera_width: int = 1280
     camera_height: int = 720
@@ -110,9 +110,7 @@ def load_config(path: str | None = None) -> Config:
             cleanplate["motion_cancel_threshold"]
         )
     if "motion_cancel_enabled" in cleanplate:
-        overrides["motion_cancel_enabled"] = bool(
-            cleanplate["motion_cancel_enabled"]
-        )
+        overrides["motion_cancel_enabled"] = bool(cleanplate["motion_cancel_enabled"])
     if "person_fraction_max" in cleanplate:
         overrides["person_fraction_max"] = float(cleanplate["person_fraction_max"])
 

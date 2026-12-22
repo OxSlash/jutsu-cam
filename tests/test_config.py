@@ -5,7 +5,9 @@ from jutsucam.config import load_config, Config, DEFAULT_CONFIG_PATH
 
 def test_load_config_defaults(tmp_path):
     p = tmp_path / "config.toml"
-    p.write_text('[camera]\nwidth = 1280\nheight = 720\nfps = 30\nindex = 0\n', encoding="utf-8")
+    p.write_text(
+        "[camera]\nwidth = 1280\nheight = 720\nfps = 30\nindex = 0\n", encoding="utf-8"
+    )
     cfg = load_config(str(p))
     assert isinstance(cfg, Config)
     assert cfg.camera_width == 1280
@@ -14,7 +16,7 @@ def test_load_config_defaults(tmp_path):
 
 def test_load_config_overrides(tmp_path):
     p = tmp_path / "config.toml"
-    p.write_text('[gesture]\nhold_ms = 800\n[camera]\nwidth = 640\n', encoding="utf-8")
+    p.write_text("[gesture]\nhold_ms = 800\n[camera]\nwidth = 640\n", encoding="utf-8")
     cfg = load_config(str(p))
     assert cfg.gesture_hold_ms == 800
     assert cfg.camera_width == 640
@@ -98,11 +100,13 @@ show_landmarks = true
 
 def test_load_config_bad_feather_size_ignored(tmp_path):
     p = tmp_path / "config.toml"
-    p.write_text("[effect.feather]\ncount = 100\nsize = [6, 14, 30]\n", encoding="utf-8")
+    p.write_text(
+        "[effect.feather]\ncount = 100\nsize = [6, 14, 30]\n", encoding="utf-8"
+    )
     cfg = load_config(str(p))
     assert cfg.feather_count == 100
-    assert cfg.feather_size_min == 6
-    assert cfg.feather_size_max == 14
+    assert cfg.feather_size_min == 10
+    assert cfg.feather_size_max == 30
 
 
 def test_load_config_default_path_is_package_root_config_toml():
