@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import threading
 
 import cv2
 import mediapipe as mp
@@ -119,3 +120,63 @@ class SealDetector:
 
     def close(self) -> None:
         self._landmarker.close()
+
+
+class AsyncSealDetector:
+    def __init__(self, detector, width: int = 640) -> None:
+        self._detector = detector
+        self._width = int(width)
+        self._condition = threading.Condition()
+        self._pending = None
+        self._seal = False
+        self._error: Exception | None = None
+        self._running = True
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    @property
+    def last_hands(self) -> list[list[tuple[float, float, float]]]:
+        return self._detector.last_hands
+
+    def detect(self, frame_bgr: np.ndarray, timestamp_ms: int) -> bool:
+        with self._condition:
+            if self._error is not None:
+                raise self._error
+            self._pending = (frame_bgr, timestamp_ms)
+            self._condition.notify()
+            return self._seal
+
+    def _loop(self) -> None:
+        last_ms = -1
+        while True:
+            with self._condition:
+                self._condition.wait_for(
+                    lambda: self._pending is not None or not self._running
+                )
+                if not self._running:
+                    return
+                frame, timestamp_ms = self._pending
+                self._pending = None
+            try:
+                height, width = frame.shape[0], frame.shape[1]
+                if width > self._width:
+                    frame = cv2.resize(
+                        frame,
+                        (self._width, max(height * self._width // width, 1)),
+                        interpolation=cv2.INTER_AREA,
+                    )
+                last_ms = max(timestamp_ms, last_ms + 1)
+                seal = self._detector.detect(frame, last_ms)
+            except Exception as exc:
+                with self._condition:
+                    self._error = exc
+                return
+            with self._condition:
+                self._seal = seal
+
+    def close(self) -> None:
+        with self._condition:
+            self._running = False
+            self._condition.notify()
+        self._thread.join(timeout=2.0)
+        self._detector.close()

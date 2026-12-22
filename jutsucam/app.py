@@ -6,6 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from jutsucam.camera import ThreadedCapture, open_capture
 from jutsucam.cleanplate import (
     PlateRecorder,
     load_cleanplate,
@@ -16,9 +17,10 @@ from jutsucam.cleanplate import (
 from jutsucam.compositor import Compositor
 from jutsucam.config import Config
 from jutsucam.effects.charge import render_charge_flick
+from jutsucam.effects.crow_sprite import crow_frames
 from jutsucam.effects.crows import CrowSystem
 from jutsucam.effects.feathers import FeatherSystem
-from jutsucam.gestures import SealDetector
+from jutsucam.gestures import AsyncSealDetector, SealDetector
 from jutsucam.hotkey import GlobalHotkey
 from jutsucam.preview import (
     close_calibration,
@@ -39,6 +41,9 @@ HAND_MODEL = "hand_landmarker.task"
 SEGMENTER_MODEL = "selfie_segmenter_landscape.tflite"
 SCENE_CHECK_EVERY = 5
 CALIBRATION_TIMEOUT_S = 60.0
+LEFTOVER_SPEEDUP = 3
+CROW_STAGGER = 0.6
+PREVIEW_WIDTH = 640
 
 
 class JutsuCamApp:
@@ -63,12 +68,10 @@ class JutsuCamApp:
         self._spawned = False
         self._appearing_spawned = False
         self._hidden_frames = 0
-        self._recorder = PlateRecorder(
-            cfg.calibration_frames, cfg.person_fraction_max
-        )
+        self._recorder = PlateRecorder(cfg.calibration_frames, cfg.person_fraction_max)
         self._last_segment_ts = -1
         self._vcam: VirtualCam | None = None
-        self._detector: SealDetector | None = None
+        self._detector: AsyncSealDetector | None = None
         self._hotkey: GlobalHotkey | None = None
         self._capture: cv2.VideoCapture | None = None
         self.state_machine = StateMachine(
@@ -79,7 +82,9 @@ class JutsuCamApp:
             appear_ms=cfg.appear_ms,
         )
 
-    def process_frame(self, frame_bgr: np.ndarray, now_ms: int, seal: bool) -> np.ndarray:
+    def process_frame(
+        self, frame_bgr: np.ndarray, now_ms: int, seal: bool
+    ) -> np.ndarray:
         state = self.state_machine.update(now_ms, seal)
         dt_ms = 16 if self._last_now_ms is None else max(now_ms - self._last_now_ms, 0)
         self._last_now_ms = now_ms
@@ -89,28 +94,29 @@ class JutsuCamApp:
             self._appearing_spawned = False
             self._hidden_frames = 0
             if self._has_leftovers():
-                out = self._render_feathers(frame_bgr, dt_ms)
-                return self._render_crows(out, dt_ms)
+                out = self._render_feathers(frame_bgr, dt_ms * LEFTOVER_SPEEDUP)
+                return self._render_crows(out, dt_ms * LEFTOVER_SPEEDUP)
             return frame_bgr
 
         if state is JutsuState.CHARGING:
             return render_charge_flick(frame_bgr, self.state_machine.progress)
 
-        mask = self._mask_for(frame_bgr, now_ms)
-
         if state is JutsuState.VANISHING:
+            mask = self._mask_for(frame_bgr, now_ms)
             if not self._spawned:
                 self._ensure_feathers(frame_bgr)
                 self._feathers.spawn_from_mask(mask)
                 self._ensure_crows(frame_bgr)
-                self._crows.spawn_from_mask(mask)
+                self._crows.spawn_from_mask(
+                    mask, stagger_s=self.cfg.vanish_ms / 1000.0 * CROW_STAGGER
+                )
                 self._spawned = True
-            out = self._compositor.compose(frame_bgr, mask, self.state_machine.progress)
+            out = self._compositor.vanish(frame_bgr, mask, self.state_machine.progress)
             out = self._render_feathers(out, dt_ms)
             return self._render_crows(out, dt_ms)
 
         if state is JutsuState.HIDDEN:
-            out = self._compositor.hidden_frame(frame_bgr, self.plate, mask)
+            out = self._compositor.clean(frame_bgr)
             out = self._render_feathers(out, dt_ms)
             out = self._render_crows(out, dt_ms)
             self._hidden_frames += 1
@@ -118,21 +124,23 @@ class JutsuCamApp:
                 self.cfg.motion_cancel_enabled
                 and self._hidden_frames % SCENE_CHECK_EVERY == 0
                 and scene_shifted(
-                    self.plate, frame_bgr, mask, self.cfg.motion_cancel_threshold
+                    self.plate,
+                    frame_bgr,
+                    self._mask_for(frame_bgr, now_ms),
+                    self.cfg.motion_cancel_threshold,
                 )
             ):
                 self.state_machine.cancel_scene(now_ms)
             return out
 
-        out = self._compositor.compose(
-            frame_bgr, mask, 1.0 - self.state_machine.progress
-        )
         if not self._appearing_spawned:
+            mask = self._mask_for(frame_bgr, now_ms)
             self._ensure_feathers(frame_bgr)
             self._feathers.spawn_to_mask(mask)
             self._ensure_crows(frame_bgr)
-            self._crows.spawn_to_mask(mask)
+            self._crows.spawn_to_mask(mask, duration_s=self.cfg.appear_ms / 1000.0)
             self._appearing_spawned = True
+        out = self._compositor.reveal(frame_bgr, self.state_machine.progress)
         out = self._render_feathers(out, dt_ms)
         return self._render_crows(out, dt_ms)
 
@@ -143,9 +151,7 @@ class JutsuCamApp:
         if 0.0 < scale < 1.0:
             proc_w = max(int(width * scale), 1)
             proc_h = max(int(height * scale), 1)
-            proc = cv2.resize(
-                frame_bgr, (proc_w, proc_h), interpolation=cv2.INTER_AREA
-            )
+            proc = cv2.resize(frame_bgr, (proc_w, proc_h), interpolation=cv2.INTER_AREA)
         else:
             proc = frame_bgr
         raw = segmenter.segment(proc, self._segment_timestamp(now_ms))
@@ -209,14 +215,17 @@ class JutsuCamApp:
     def calibrate(self) -> None:
         owns_capture = False
         if self._capture is None:
-            capture = cv2.VideoCapture(self.cfg.camera_index)
+            capture = open_capture(
+                self.cfg.camera_index,
+                self.cfg.camera_width,
+                self.cfg.camera_height,
+                self.cfg.camera_fps,
+            )
             if not capture.isOpened():
                 raise RuntimeError(
                     f"Kamera index {self.cfg.camera_index} tidak bisa dibuka. "
                     "Cek kabel/permission kamera atau ganti camera.index di config.toml."
                 )
-            capture.set(cv2.CAP_PROP_FRAME_WIDTH, self.cfg.camera_width)
-            capture.set(cv2.CAP_PROP_FRAME_HEIGHT, self.cfg.camera_height)
             self._capture = capture
             owns_capture = True
         try:
@@ -263,9 +272,7 @@ class JutsuCamApp:
                         save_cleanplate(plate, self.cfg.cleanplate_path)
                         self.plate = plate
                         self._compositor = Compositor(plate)
-                        print(
-                            f"Clean plate tersimpan di {self.cfg.cleanplate_path}"
-                        )
+                        print(f"Clean plate tersimpan di {self.cfg.cleanplate_path}")
                     return
             print(self._rejection_message(last_fraction))
         finally:
@@ -292,15 +299,17 @@ class JutsuCamApp:
         return self.segmenter
 
     def run(self) -> None:
-        capture = cv2.VideoCapture(self.cfg.camera_index)
+        capture = open_capture(
+            self.cfg.camera_index,
+            self.cfg.camera_width,
+            self.cfg.camera_height,
+            self.cfg.camera_fps,
+        )
         if not capture.isOpened():
             raise RuntimeError(
                 f"Kamera index {self.cfg.camera_index} tidak bisa dibuka. "
                 "Cek kabel/permission kamera atau ganti camera.index di config.toml."
             )
-        capture.set(cv2.CAP_PROP_FRAME_WIDTH, self.cfg.camera_width)
-        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, self.cfg.camera_height)
-        capture.set(cv2.CAP_PROP_FPS, self.cfg.camera_fps)
         self._capture = capture
 
         try:
@@ -320,13 +329,18 @@ class JutsuCamApp:
                 self._vcam = VirtualCam(
                     self.cfg.camera_width, self.cfg.camera_height, self.cfg.camera_fps
                 )
-            self._detector = SealDetector(
-                str(Path(self.model_dir) / HAND_MODEL),
-                self.cfg.gesture_confidence_min,
+            self._detector = AsyncSealDetector(
+                SealDetector(
+                    str(Path(self.model_dir) / HAND_MODEL),
+                    self.cfg.gesture_confidence_min,
+                )
             )
             self._hotkey = GlobalHotkey(self.cfg.hotkey_global)
             self._hotkey.register()
 
+            crow_frames()
+            capture = ThreadedCapture(capture)
+            self._capture = capture
             start = time.monotonic()
             fps_window_start = start
             fps_frames = 0
@@ -347,10 +361,14 @@ class JutsuCamApp:
                     fps_frames = 0
                     fps_window_start = now_mono
                 preview_source = (
-                    frame
-                    if self.state_machine.state is JutsuState.HIDDEN
-                    else out
+                    frame if self.state_machine.state is JutsuState.HIDDEN else out
                 )
+                height, width = preview_source.shape[0], preview_source.shape[1]
+                if width > PREVIEW_WIDTH:
+                    preview_source = cv2.resize(
+                        preview_source,
+                        (PREVIEW_WIDTH, height * PREVIEW_WIDTH // width),
+                    )
                 preview = render_preview(
                     preview_source,
                     self.state_machine.state.value,
@@ -364,7 +382,6 @@ class JutsuCamApp:
                     )
                 if self._vcam is not None:
                     self._vcam.send(out)
-                    self._vcam.sleep_until_next_frame()
                 key = show(preview)
                 if key == 27:
                     self.state_machine.force_normal(now_ms)

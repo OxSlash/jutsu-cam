@@ -28,7 +28,7 @@ def test_full_vanish_cycle():
     )
     frame = np.full((120, 160, 3), 200, np.uint8)
     out = frame
-    for t in range(0, 2600, 33):
+    for t in range(0, 3200, 33):
         out = app.process_frame(frame, t, seal=True)
     assert app.state_machine.state == JutsuState.HIDDEN
     assert out.mean() < 120
@@ -165,12 +165,12 @@ def test_appearing_renders_and_updates_crows():
         Config(), enable_vcam=False, plate=plate, segmenter=_FakeSegmenter()
     )
     frame = np.full((120, 160, 3), 200, np.uint8)
-    for t in range(0, 2600, 33):
+    for t in range(0, 3200, 33):
         app.process_frame(frame, t, seal=True)
     assert app.state_machine.state == JutsuState.HIDDEN
-    app.process_frame(frame, 2633, seal=False)
+    app.process_frame(frame, 3233, seal=False)
     appearing_at = None
-    for t in range(2700, 4200, 33):
+    for t in range(3300, 4800, 33):
         app.process_frame(frame, t, seal=True)
         if app.state_machine.state == JutsuState.APPEARING:
             appearing_at = t
@@ -189,10 +189,10 @@ def test_appearing_spawns_fresh_crows():
         Config(), enable_vcam=False, plate=plate, segmenter=_FakeSegmenter()
     )
     frame = np.full((120, 160, 3), 200, np.uint8)
-    for t in range(0, 2600, 33):
+    for t in range(0, 3200, 33):
         app.process_frame(frame, t, seal=True)
-    app.process_frame(frame, 2633, seal=False)
-    for t in range(2700, 4200, 33):
+    app.process_frame(frame, 3233, seal=False)
+    for t in range(3300, 4800, 33):
         app.process_frame(frame, t, seal=True)
         if app.state_machine.state == JutsuState.APPEARING:
             break
@@ -206,10 +206,10 @@ def test_appearing_crows_fly_inward():
         Config(), enable_vcam=False, plate=plate, segmenter=_FakeSegmenter()
     )
     frame = np.full((120, 160, 3), 200, np.uint8)
-    for t in range(0, 2600, 33):
+    for t in range(0, 3200, 33):
         app.process_frame(frame, t, seal=True)
-    app.process_frame(frame, 2633, seal=False)
-    for t in range(2700, 4200, 33):
+    app.process_frame(frame, 3233, seal=False)
+    for t in range(3300, 4800, 33):
         app.process_frame(frame, t, seal=True)
         if app.state_machine.state == JutsuState.APPEARING:
             break
