@@ -5,7 +5,7 @@ import numpy as np
 from jutsucam.effects.crows import CrowSystem
 
 
-def _single_crow(size=120, width=300, height=300, flap=math.pi / 2):
+def _single_crow(size=120, width=300, height=300, flap=math.pi / 2, vx=120.0):
     cs = CrowSystem(
         count=1, size_min=size, size_max=size, width=width, height=height, seed=5
     )
@@ -13,7 +13,7 @@ def _single_crow(size=120, width=300, height=300, flap=math.pi / 2):
     mask[height // 2 : height // 2 + 1, width // 2 : width // 2 + 1] = 255
     cs.spawn_from_mask(mask)
     crow = cs.particles[0]
-    crow.vx = 120.0
+    crow.vx = vx
     crow.vy = 0.0
     crow.heading = 0.0
     crow.flap_phase = flap
@@ -71,35 +71,104 @@ def test_crow_render_without_particles_is_noop():
     assert np.array_equal(cs.render(frame), frame)
 
 
-def test_crow_has_red_eye():
+def test_crow_has_no_red_eye():
     out, _, _ = _single_crow()
-    red_pixels = (out[..., 2] > 120) & (out[..., 1] < 90) & (out[..., 0] < 90)
-    assert int(red_pixels.sum()) >= 4
-
-
-def test_crow_red_eye_sits_on_the_head():
-    out, crow, size = _single_crow()
     red = (out[..., 2].astype(np.int16) - out[..., 0].astype(np.int16)) > 60
-    red_ys, red_xs = np.nonzero(red)
-    assert red_ys.size >= 4
-    center_y = float(red_ys.mean())
-    center_x = float(red_xs.mean())
-    head_x = crow.x + size * 0.40
-    head_y = crow.y
-    head_radius = size * 0.12
-    distance = np.hypot(center_x - head_x, center_y - head_y)
-    assert distance <= head_radius
+    assert int(red.sum()) == 0
+
+
+def test_crow_wings_sweep_backward():
+    out, crow, size = _single_crow(size=120, flap=math.pi / 2)
+    dark = out.mean(axis=2) < 100
+    ys, xs = np.nonzero(dark)
+    wing_band = np.abs(ys - crow.y) > size * 0.35
+    assert int(wing_band.sum()) > 0
+    assert float(xs[wing_band].mean()) < crow.x
+
+
+def test_crow_is_motion_stretched_along_velocity():
+    def extent(out):
+        dark = out.mean(axis=2) < 100
+        ys, xs = np.nonzero(dark)
+        return int(xs.max() - xs.min() + 1)
+
+    slow, _, _ = _single_crow(vx=20.0)
+    fast, _, _ = _single_crow(vx=600.0)
+    assert extent(fast) > extent(slow)
 
 
 def test_crow_wings_have_feather_fingers():
     out, _, _ = _single_crow()
     dark = out.mean(axis=2) < 100
     best = 0
-    for row in range(20, 280):
-        line = dark[row, :]
+    for col in range(20, 280):
+        line = dark[:, col]
         transitions = int(np.sum(line[1:] != line[:-1]))
         best = max(best, transitions)
-    assert best >= 8
+    assert best >= 6
+
+
+def test_crow_has_a_thin_beak():
+    out, crow, size = _single_crow(size=120, flap=math.pi / 2)
+    dark = out.mean(axis=2) < 100
+    ys, xs = np.nonzero(dark)
+    nose = float(xs.max()) - crow.x
+    assert nose > size * 0.45
+    beak_band = dark[int(crow.y) - 2 : int(crow.y) + 3, int(crow.x + size * 0.45) :]
+    assert int(beak_band.sum()) < size * 6
+
+
+def test_crow_wings_are_curved_not_flat():
+    out, crow, size = _single_crow(size=140, flap=math.pi / 2)
+    dark = out.mean(axis=2) < 100
+    wing = dark[: int(crow.y - size * 0.2), :]
+    ys, xs = np.nonzero(wing)
+    assert ys.size > 0
+    span_top = int(ys.min())
+    top_band = xs[ys < span_top + 8]
+    root_band = xs[ys > int(crow.y - size * 0.45)]
+    assert root_band.size > 0
+    assert float(top_band.mean()) < float(root_band.mean())
+
+
+def test_crow_wingspan_dominates_body_length():
+    out, crow, size = _single_crow(size=120, flap=math.pi / 2)
+    dark = out.mean(axis=2) < 100
+    ys, xs = np.nonzero(dark)
+    span = float(ys.max() - ys.min() + 1)
+    length = float(xs.max() - xs.min() + 1)
+    assert span > length
+
+
+def test_crow_wings_sweep_backward_along_body():
+    out, crow, size = _single_crow(size=140, flap=math.pi / 2)
+    dark = out.mean(axis=2) < 100
+    ys, xs = np.nonzero(dark)
+    wing = ys < crow.y - size * 0.2
+    assert int(wing.sum()) > 0
+    wing_chord = float(xs[wing].max() - xs[wing].min() + 1)
+    wing_span = float(ys[wing].max() - ys[wing].min() + 1)
+    assert wing_chord > wing_span
+
+
+def test_crow_wings_are_semi_transparent():
+    out, crow, size = _single_crow(size=140, flap=math.pi / 2)
+    gray = out.mean(axis=2)
+    wing_band = gray[int(crow.y - size * 0.8) : int(crow.y - size * 0.35), :]
+    mid = (wing_band > 90) & (wing_band < 185)
+    assert int(mid.sum()) > 200
+
+
+def test_crow_wing_edges_are_softer_than_body():
+    out, crow, size = _single_crow(size=140, flap=math.pi / 2)
+    gray = out.mean(axis=2).astype(np.float32)
+    grad = np.abs(np.diff(gray, axis=1))
+    head_edge = grad[
+        int(crow.y) - 6 : int(crow.y) + 6,
+        int(crow.x + size * 0.3) : int(crow.x + size * 0.6),
+    ]
+    wing_band = grad[int(crow.y - size * 0.85) : int(crow.y - size * 0.4), :]
+    assert float(head_edge.max()) > float(wing_band.max())
 
 
 def test_crows_fly_outward_not_only_upward():
@@ -173,36 +242,3 @@ def test_crow_edges_are_softened():
     gray = out.mean(axis=2)
     soft = (gray > 110) & (gray < 190)
     assert int(soft.sum()) > 1500
-
-
-def test_crow_red_eye_is_dimmed():
-    out, _, _ = _single_crow()
-    red = (out[..., 2].astype(np.int16) - out[..., 0].astype(np.int16)) > 60
-    ys, xs = np.nonzero(red)
-    assert ys.size >= 4
-    peak = int(out[ys, xs, 2].max())
-    assert peak < 180
-
-
-def test_crow_red_eye_scales_with_alpha():
-    cs = CrowSystem(count=1, size_min=120, size_max=120, width=300, height=300, seed=5)
-    mask = np.zeros((300, 300), np.uint8)
-    mask[150:151, 150:151] = 255
-    cs.spawn_from_mask(mask)
-    c = cs.particles[0]
-    c.vx = 120.0
-    c.vy = 0.0
-    c.heading = 0.0
-    c.flap_phase = math.pi / 2
-    cs.update(1)
-    frame = np.full((300, 300, 3), 200, np.uint8)
-    solid = cs.render(frame)
-    red_solid = (solid[..., 2].astype(np.int16) - solid[..., 0].astype(np.int16)) > 60
-    ys, xs = np.nonzero(red_solid)
-    solid_peak = int(solid[ys, xs, 2].max())
-    c.alpha = 0.35
-    faint = cs.render(frame)
-    red_faint = (faint[..., 2].astype(np.int16) - faint[..., 0].astype(np.int16)) > 60
-    ys2, xs2 = np.nonzero(red_faint)
-    faint_peak = int(faint[ys2, xs2, 2].max()) if ys2.size else 0
-    assert faint_peak < solid_peak
