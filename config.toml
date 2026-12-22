@@ -16,7 +16,7 @@ size = [6, 14]
 
 [effect.crow]
 count = 18
-size = [36, 74]
+size = [28, 56]
 
 [camera]
 index = 0

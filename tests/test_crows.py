@@ -5,6 +5,23 @@ import numpy as np
 from jutsucam.effects.crows import CrowSystem
 
 
+def _single_crow(size=120, width=300, height=300, flap=math.pi / 2):
+    cs = CrowSystem(
+        count=1, size_min=size, size_max=size, width=width, height=height, seed=5
+    )
+    mask = np.zeros((height, width), np.uint8)
+    mask[height // 2 : height // 2 + 1, width // 2 : width // 2 + 1] = 255
+    cs.spawn_from_mask(mask)
+    crow = cs.particles[0]
+    crow.vx = 120.0
+    crow.vy = 0.0
+    crow.heading = 0.0
+    crow.flap_phase = flap
+    cs.update(1)
+    frame = np.full((height, width, 3), 200, np.uint8)
+    return cs.render(frame), crow, size
+
+
 def test_crow_spawn_from_mask_creates_particles():
     cs = CrowSystem(count=15, size_min=20, size_max=40, width=200, height=200, seed=1)
     mask = np.zeros((200, 200), np.uint8)
@@ -55,33 +72,27 @@ def test_crow_render_without_particles_is_noop():
 
 
 def test_crow_has_red_eye():
-    cs = CrowSystem(count=1, size_min=120, size_max=120, width=300, height=300, seed=5)
-    mask = np.zeros((300, 300), np.uint8)
-    mask[150:151, 150:151] = 255
-    cs.spawn_from_mask(mask)
-    cs.particles[0].vx = 120.0
-    cs.particles[0].vy = 0.0
-    cs.particles[0].heading = 0.0
-    cs.particles[0].flap_phase = math.pi / 2
-    cs.update(1)
-    frame = np.full((300, 300, 3), 200, np.uint8)
-    out = cs.render(frame)
+    out, _, _ = _single_crow()
     red_pixels = (out[..., 2] > 120) & (out[..., 1] < 90) & (out[..., 0] < 90)
     assert int(red_pixels.sum()) >= 4
 
 
+def test_crow_red_eye_sits_on_the_head():
+    out, crow, size = _single_crow()
+    red = (out[..., 2].astype(np.int16) - out[..., 0].astype(np.int16)) > 60
+    red_ys, red_xs = np.nonzero(red)
+    assert red_ys.size >= 4
+    center_y = float(red_ys.mean())
+    center_x = float(red_xs.mean())
+    head_x = crow.x + size * 0.40
+    head_y = crow.y
+    head_radius = size * 0.12
+    distance = np.hypot(center_x - head_x, center_y - head_y)
+    assert distance <= head_radius
+
+
 def test_crow_wings_have_feather_fingers():
-    cs = CrowSystem(count=1, size_min=120, size_max=120, width=300, height=300, seed=5)
-    mask = np.zeros((300, 300), np.uint8)
-    mask[150:151, 150:151] = 255
-    cs.spawn_from_mask(mask)
-    cs.particles[0].vx = 120.0
-    cs.particles[0].vy = 0.0
-    cs.particles[0].heading = 0.0
-    cs.particles[0].flap_phase = math.pi / 2
-    cs.update(1)
-    frame = np.full((300, 300, 3), 200, np.uint8)
-    out = cs.render(frame)
+    out, _, _ = _single_crow()
     dark = out.mean(axis=2) < 100
     best = 0
     for row in range(20, 280):

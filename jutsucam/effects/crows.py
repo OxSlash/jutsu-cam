@@ -226,8 +226,8 @@ class CrowSystem:
         blend = (sub.astype(np.float32) / 255.0) * alpha
         patch = buffer[py0:py1, px0:px1]
         patch *= (1.0 - blend)[..., None]
-        ex = eye_center[0] - px0
-        ey = eye_center[1] - py0
+        ex = eye_center[0]
+        ey = eye_center[1]
         if 0 <= ex < patch.shape[1] and 0 <= ey < patch.shape[0]:
             eye_layer = np.zeros((patch.shape[0], patch.shape[1]), np.uint8)
             cv2.circle(
