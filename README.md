@@ -55,7 +55,8 @@ tangan. Karena itu satu tangan pun dianggap seal asal jelas: telunjuk lurus
 tegak, jari lain terlipat, dan tangan di tengah-bawah frame.
 
 Saat menghilang, siluetmu pecah jadi bulu hitam plus sekelompok gagak yang
-terbang keluar.
+terbang keluar. Saat muncul kembali, efeknya kebalikan: gagak terbang masuk
+dari luar ke arah siluet, bulu naik dari bawah, lalu kamu muncul lagi.
 
 Kalau seal terasa susah kebaca, nyalakan `show_landmarks = true` di bagian
 `[dev]` `config.toml`. Preview akan menampilkan titik-titik sendi tangan dan
@@ -66,7 +67,8 @@ NORMAL → CHARGING → VANISHING → HIDDEN → APPEARING → NORMAL
 ```
 
 ESC di preview atau Ctrl+Shift+J (global, jalan walau preview tidak fokus) =
-kill switch instan. Kalau kamera bergeser saat HIDDEN, efek auto-cancel.
+kill switch instan. Auto-cancel kalau kamera bergeser (`motion_cancel_enabled`)
+default-nya mati karena deteksinya gampang salah picu oleh perubahan cahaya.
 
 ## Tuning
 

@@ -30,6 +30,7 @@ class Config:
     calibration_frames: int = 45
     cleanplate_path: str = "cleanplate.npy"
     motion_cancel_threshold: float = 12.0
+    motion_cancel_enabled: bool = False
     person_fraction_max: float = 0.05
     show_landmarks: bool = False
 
@@ -107,6 +108,10 @@ def load_config(path: str | None = None) -> Config:
     if "motion_cancel_threshold" in cleanplate:
         overrides["motion_cancel_threshold"] = float(
             cleanplate["motion_cancel_threshold"]
+        )
+    if "motion_cancel_enabled" in cleanplate:
+        overrides["motion_cancel_enabled"] = bool(
+            cleanplate["motion_cancel_enabled"]
         )
     if "person_fraction_max" in cleanplate:
         overrides["person_fraction_max"] = float(cleanplate["person_fraction_max"])

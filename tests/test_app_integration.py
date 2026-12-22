@@ -200,6 +200,49 @@ def test_appearing_spawns_fresh_crows():
     assert app._crows.particle_count > 0
 
 
+def test_appearing_crows_fly_inward():
+    plate = np.full((120, 160, 3), 50, np.uint8)
+    app = JutsuCamApp(
+        Config(), enable_vcam=False, plate=plate, segmenter=_FakeSegmenter()
+    )
+    frame = np.full((120, 160, 3), 200, np.uint8)
+    for t in range(0, 2600, 33):
+        app.process_frame(frame, t, seal=True)
+    app.process_frame(frame, 2633, seal=False)
+    for t in range(2700, 4200, 33):
+        app.process_frame(frame, t, seal=True)
+        if app.state_machine.state == JutsuState.APPEARING:
+            break
+    center_x = frame.shape[1] * 0.5
+    center_y = frame.shape[0] * 0.5
+    inward = 0
+    for crow in app._crows.particles:
+        toward_x = center_x - crow.x
+        toward_y = center_y - crow.y
+        if crow.vx * toward_x + crow.vy * toward_y > 0:
+            inward += 1
+    assert inward > len(app._crows.particles) * 0.6
+
+
+class _HalfSegmenter:
+    def segment(self, frame, ts):
+        mask = np.zeros(frame.shape[:2], np.uint8)
+        h, w = frame.shape[:2]
+        mask[int(h * 0.2) : int(h * 0.85), int(w * 0.3) : int(w * 0.7)] = 255
+        return mask
+
+
+def test_hidden_is_not_cancelled_by_default_scene_threshold():
+    plate = np.full((120, 160, 3), 50, np.uint8)
+    app = JutsuCamApp(
+        Config(), enable_vcam=False, plate=plate, segmenter=_HalfSegmenter()
+    )
+    frame = np.full((120, 160, 3), 200, np.uint8)
+    for t in range(0, 4000, 33):
+        app.process_frame(frame, t, seal=True)
+    assert app.state_machine.state == JutsuState.HIDDEN
+
+
 def test_missing_models_directory_raises_clear_error(tmp_path):
     cfg = Config()
     app = JutsuCamApp(

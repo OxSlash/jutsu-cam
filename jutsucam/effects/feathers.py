@@ -73,6 +73,35 @@ class FeatherSystem:
         for row, col in zip(rows[chosen], cols[chosen]):
             self._spawn(float(col), float(row))
 
+    def spawn_to_mask(self, mask: np.ndarray, count: int | None = None) -> None:
+        if count is None:
+            count = self.count
+        count = max(int(count), 0)
+        m = np.asarray(mask)
+        if m.ndim == 3:
+            m = m[:, :, 0]
+        rows, cols = np.nonzero(m >= 255)
+        if rows.size == 0:
+            return
+        center_x = float(cols.mean())
+        top = float(rows.min())
+        spread = float(max(cols.max() - cols.min(), rows.max() - rows.min()))
+        for _ in range(count):
+            x = center_x + float(self.rng.uniform(-spread * 0.8, spread * 0.8))
+            y = top + spread * float(self.rng.uniform(0.9, 1.8))
+            self.particles.append(
+                Particle(
+                    x=x,
+                    y=y,
+                    vx=float(self.rng.uniform(-18.0, 18.0)),
+                    vy=-float(self.rng.uniform(90.0, 170.0)),
+                    size=float(self.rng.uniform(self.size_min, self.size_max)),
+                    alpha=1.0,
+                    sway_phase=float(self.rng.uniform(0.0, 2.0 * math.pi)),
+                )
+            )
+            self._motion.append(_Motion(world_x=x))
+
     def update(self, dt_ms: int) -> None:
         dt = min(max(float(dt_ms) / 1000.0, MIN_DT_S), MAX_DT_S)
         survivors: list[Particle] = []

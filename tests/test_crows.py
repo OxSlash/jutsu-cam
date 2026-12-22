@@ -130,6 +130,26 @@ def test_crows_reach_fast_initial_speed():
     assert fastest > 300.0
 
 
+def test_crows_spawn_to_mask_converge_inward():
+    cs = CrowSystem(count=20, size_min=20, size_max=40, width=400, height=400, seed=2)
+    mask = np.zeros((400, 400), np.uint8)
+    mask[180:220, 180:220] = 255
+    cs.spawn_to_mask(mask)
+    assert cs.particle_count == 20
+    before = [math.hypot(c.x - 200.0, c.y - 200.0) for c in cs.particles]
+    for _ in range(20):
+        cs.update(16)
+    after = [math.hypot(c.x - 200.0, c.y - 200.0) for c in cs.particles]
+    assert after
+    assert sum(after) / len(after) < sum(before) / len(before)
+
+
+def test_crows_spawn_to_mask_empty_mask_does_nothing():
+    cs = CrowSystem(count=20, size_min=20, size_max=40, width=400, height=400, seed=2)
+    cs.spawn_to_mask(np.zeros((400, 400), np.uint8))
+    assert cs.particle_count == 0
+
+
 def test_crow_render_draws_small_before_large(monkeypatch):
     cs = CrowSystem(count=3, size_min=20, size_max=60, width=200, height=200, seed=1)
     mask = np.zeros((200, 200), np.uint8)

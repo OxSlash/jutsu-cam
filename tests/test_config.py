@@ -120,3 +120,13 @@ def test_crow_defaults_are_dense_enough_for_720p():
     cfg = Config()
     assert cfg.crow_count >= 28
     assert cfg.crow_size_max - cfg.crow_size_min >= 40
+
+
+def test_motion_cancel_is_disabled_by_default():
+    assert Config().motion_cancel_enabled is False
+
+
+def test_load_config_reads_motion_cancel_enabled(tmp_path):
+    p = tmp_path / "config.toml"
+    p.write_text("[cleanplate]\nmotion_cancel_enabled = true\n", encoding="utf-8")
+    assert load_config(str(p)).motion_cancel_enabled is True

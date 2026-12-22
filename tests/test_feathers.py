@@ -42,6 +42,20 @@ def test_spawn_from_mask_respects_explicit_count():
     assert fs.particle_count == 7
 
 
+def test_feathers_spawn_to_mask_rise_upward():
+    fs = FeatherSystem(count=20, size_min=4, size_max=8, width=200, height=200, seed=2)
+    mask = np.zeros((200, 200), np.uint8)
+    mask[90:110, 90:110] = 255
+    fs.spawn_to_mask(mask)
+    assert fs.particle_count == 20
+    before = [p.y for p in fs.particles]
+    for _ in range(10):
+        fs.update(16)
+    after = [p.y for p in fs.particles]
+    assert after
+    assert sum(after) / len(after) < sum(before) / len(before)
+
+
 def test_spawned_particles_start_upward_inside_mask():
     fs = FeatherSystem(count=30, size_min=6, size_max=14, width=200, height=200, seed=5)
     mask = np.zeros((200, 200), np.uint8)

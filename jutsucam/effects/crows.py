@@ -253,6 +253,46 @@ class CrowSystem:
             red = np.array(EYE_COLOR, np.float32)
             patch += (red - patch) * eye_blend[..., None]
 
+    def spawn_to_mask(self, mask: np.ndarray, count: int | None = None) -> None:
+        if count is None:
+            count = self.count
+        count = max(int(count), 0)
+        m = np.asarray(mask)
+        if m.ndim == 3:
+            m = m[:, :, 0]
+        rows, cols = np.nonzero(m >= 255)
+        if rows.size == 0:
+            return
+        center_x = float(cols.mean())
+        center_y = float(rows.mean())
+        ring = max(float(max(cols.max() - cols.min(), rows.max() - rows.min())) * 0.75, 24.0)
+        for index in range(count):
+            angle = float(self.rng.uniform(0.0, 2.0 * math.pi))
+            distance = ring * float(self.rng.uniform(0.9, 1.4))
+            x = center_x + math.cos(angle) * distance
+            y = center_y + math.sin(angle) * distance
+            self._spawn_toward(x, y, center_x, center_y)
+
+    def _spawn_toward(self, x: float, y: float, center_x: float, center_y: float) -> None:
+        angle = math.atan2(center_y - y, center_x - x)
+        angle += float(self.rng.uniform(-0.25, 0.25))
+        distance = math.hypot(center_x - x, center_y - y)
+        speed = max(min(distance * 3.0, SPEED_MAX_PX_S), 60.0)
+        self.particles.append(
+            Crow(
+                x=x,
+                y=y,
+                vx=math.cos(angle) * speed,
+                vy=math.sin(angle) * speed,
+                size=float(self.rng.uniform(self.size_min, self.size_max)),
+                alpha=1.0,
+                age_s=0.0,
+                flap_phase=float(self.rng.uniform(0.0, 2.0 * math.pi)),
+                flap_rate=float(self.rng.uniform(FLAP_RATE_MIN, FLAP_RATE_MAX)),
+                heading=angle,
+            )
+        )
+
     def _spawn(self, x: float, y: float, center_x: float, center_y: float) -> None:
         angle = math.atan2(y - center_y, x - center_x)
         angle += float(self.rng.uniform(-SPREAD_MAX_RAD, SPREAD_MAX_RAD))

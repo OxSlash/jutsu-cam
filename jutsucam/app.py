@@ -114,8 +114,12 @@ class JutsuCamApp:
             out = self._render_feathers(out, dt_ms)
             out = self._render_crows(out, dt_ms)
             self._hidden_frames += 1
-            if self._hidden_frames % SCENE_CHECK_EVERY == 0 and scene_shifted(
-                self.plate, frame_bgr, mask, self.cfg.motion_cancel_threshold
+            if (
+                self.cfg.motion_cancel_enabled
+                and self._hidden_frames % SCENE_CHECK_EVERY == 0
+                and scene_shifted(
+                    self.plate, frame_bgr, mask, self.cfg.motion_cancel_threshold
+                )
             ):
                 self.state_machine.cancel_scene(now_ms)
             return out
@@ -124,8 +128,10 @@ class JutsuCamApp:
             frame_bgr, mask, 1.0 - self.state_machine.progress
         )
         if not self._appearing_spawned:
+            self._ensure_feathers(frame_bgr)
+            self._feathers.spawn_to_mask(mask)
             self._ensure_crows(frame_bgr)
-            self._crows.spawn_from_mask(mask)
+            self._crows.spawn_to_mask(mask)
             self._appearing_spawned = True
         out = self._render_feathers(out, dt_ms)
         return self._render_crows(out, dt_ms)
